@@ -86,7 +86,8 @@ const PRODUCTS = [
   P('Gorro-Personalizado', 'Gorro Personalizado', 1.04, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"70x60x6"}] }),
   P('Aro-para-Servilleta', 'Aro para Servilleta', 0.68, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"60X55X50"}] }),
   P('cuenco-de-caramelo', 'Cuenco de Caramelo', 2.75, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"180X80X70"}] }),
-  P('grinch-noel', 'Grinch Noel', 5.03, '📦', 'navidad', { colors: ["único"], sizes: [{label:"S",delta:0,dims:"73X65X250"}] })
+  P('grinch-noel', 'Grinch Noel', 5.03, '📦', 'navidad', { colors: ["único"], sizes: [{label:"S",delta:0,dims:"73X65X250"}] }),
+  P('cuenco-de-gorro', 'Cuenco de Gorro', 0.16, '📦', 'navidad', { colors: ["unico"], sizes: [{label:"Único",delta:0,dims:""}] })
 ];
 // AUTO-PRODUCTS-END
 
