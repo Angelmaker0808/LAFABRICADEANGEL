@@ -1,11 +1,11 @@
 /* ============ Estudio Terra · app.js (vanilla) ============ */
 const SITE = { name: 'Estudio Terra', email: 'hola@estudioterra.com',
-  announce: [['Colección Navidad', 'Piezas limitadas de temporada'], ['Encargos antes del 15/12', 'Llega a tiempo a casa'], ['Envío gratis', 'Entrega en punto de recogida']] };
-const FREE_SHIP = 40;
+  announce: [['Recogida en punto', 'Envío gratis siempre'], ['Encargos antes del 15/12', 'Llega a tiempo a casa'], ['Reserva sin pago', 'Te enviamos el enlace cuando revisemos tu pieza']] };
+const FREE_SHIP = 0; // con recogida en punto de entrega el envío es siempre gratis
 const CAT_EMOJI = { navidad: '🎄', decoracion: '🏺', organizacion: '📎', llaveros: '🔑', litofanias: '🖼️', iluminacion: '💡', estatuas: '🗿', cofrade: '✝️', tecnologia: '🎧' };
-const HERO = ['lampara-luna-ilum', 'litofania-corazon', 'estatua-dragon'];
+const HERO = ['Cuenco-de-Papa-Noel', 'Bola-de-Stich', 'Casa-Navideña-Kit'];
 const CAT_TINT = { navidad: '#E3F1EA', decoracion: '#EEF0FF', organizacion: '#E6F2FB', llaveros: '#FFEFE5', litofanias: '#FFF6D6', iluminacion: '#FFF6D6', estatuas: '#ECEBFA', cofrade: '#F3E8F4', tecnologia: '#E6F2FB' };
-const HOME_CATS = ['litofanias', 'iluminacion', 'llaveros', 'estatuas'];
+const HOME_CATS = ['miniaturas', 'llaveros', 'decoracion', 'personalizable'];
 const PROMOS = {
   estatua: { emoji: '🗿', tone: 'lav', title: 'Tu foto, convertida en estatua', text: 'Envíanos una imagen y la transformamos en una figura 3D.' },
   nombre: { emoji: '🔑', tone: 'mint', title: 'Hazlo con tu nombre', text: 'Llaveros y más productos personalizados con tu nombre o frase.' },
@@ -81,7 +81,7 @@ const PRODUCTS = [
   P('cuenco-de-arbol', 'Cuenco de Arbol', 3.92, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"100x100x180"}] }),
   P('Bandejas-de-Arbol-Apilables', 'Bandejas de Arbol Apilables', 0.73, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"140X105X21"}] }),
   P('Cuenco-de-Papa-Noel', 'Cuenco de Papa Noel', 3.45, '📦', 'navidad', { colors: ["único"], sizes: [{label:"S",delta:0,dims:"65X65X100"}] }),
-  P('Lazo-Navideño', 'Lazo Navideño', 1.59, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"75X63X27"}] }),
+  P('Lazo-Navideño', 'Lazo Navideño', 0.8, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"75X63X27"}] }),
   P('Silueta-de-Reno', 'Silueta de Reno', 0.54, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"130x65x35"}] }),
   P('Gorro-Personalizado', 'Gorro Personalizado', 1.04, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"70x60x6"}] }),
   P('Aro-para-Servilleta', 'Aro para Servilleta', 0.68, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"60X55X50"}] }),
@@ -127,41 +127,11 @@ const genAsProduct = id => {
 };
 const pic = p => `<img src="img/${p.id}.jpg" alt="${esc(p.name)}" data-e="${p.emoji}" loading="lazy" onerror="phFix(this)">`;
 function phFix(i) { const d = document.createElement('div'); d.className = 'ph'; d.textContent = i.dataset.e; i.replaceWith(d); }
-const card = p => `<a class="card" style="--tint:${CAT_TINT[p.cat]}" href="producto.html?id=${p.id}"><div class="img">${pic(p)}</div>
-  <div class="body"><span class="catname">${(catOf(p.cat) || {}).name || ''}</span><h3>${esc(p.name)}</h3><div class="price">Desde ${eur(p.price)}</div><span class="add">Añadir</span></div></a>`;
+const card = p => `<a class="card" style="--tint:${CAT_TINT[p.cat]}" href="producto.html?id=${p.id}"><div class="img">${pic(p)}${p.cat === 'navidad' ? '<span class="tag">Navidad</span>' : ''}</div>
+  <div class="body"><span class="catname">${catOf(p.cat).name}</span><h3>${esc(p.name)}</h3><div class="price">Desde ${eur(p.price)}</div><span class="add">Añadir</span></div></a>`;
 function toast(msg, link) {
   const t = $('#toast'); if(!t) return; t.innerHTML = esc(msg) + (link ? ` <a href="${link[0]}">${link[1]}</a>` : ''); t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
-}
-
-
-// Visor de fotos a pantalla completa (flechas, teclado y deslizar con el dedo)
-function openLB(srcs, start = 0) {
-  let i = start;
-  const lb = document.createElement('div'); lb.className = 'lb';
-  const show = () => lb.innerHTML = `<button class="lb-x" aria-label="Cerrar">✕</button>${srcs.length > 1 ? `<button class="lb-p" aria-label="Anterior">‹</button><button class="lb-n" aria-label="Siguiente">›</button><span class="lb-c">${i + 1} / ${srcs.length}</span>` : ''}<img src="${srcs[i]}" alt="">`;
-  const close = () => { lb.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
-  const go = d => { i = (i + d + srcs.length) % srcs.length; show(); };
-  const key = k => { if (k.key === 'Escape') close(); if (k.key === 'ArrowLeft') go(-1); if (k.key === 'ArrowRight') go(1); };
-  lb.onclick = ev => { if (ev.target.classList.contains('lb-p')) go(-1); else if (ev.target.classList.contains('lb-n')) go(1); else close(); };
-  let x0 = null;
-  lb.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
-  lb.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40 && srcs.length > 1) go(dx < 0 ? 1 : -1); }, { passive: true });
-  show(); document.body.appendChild(lb); document.body.style.overflow = 'hidden'; document.addEventListener('keydown', key);
-}
-// Busca fotos consecutivas: base.jpg, base-2.jpg, base-3.jpg… (se para en la primera que falta)
-function probeSeries(base, max = 8) {
-  return new Promise(res => {
-    const out = [];
-    const step = n => {
-      if (n > max) return res(out);
-      const src = n === 1 ? `${base}.jpg` : `${base}-${n}.jpg`, im = new Image();
-      im.onload = () => { out.push(src); step(n + 1); };
-      im.onerror = () => res(out);
-      im.src = src;
-    };
-    step(1);
-  });
 }
 
 const loadCart = () => { try { return JSON.parse(localStorage.getItem('cart3d')) || []; } catch { return []; } };
@@ -247,10 +217,8 @@ if (pg === 'home') {
   const feat = $('#feat');
   if (feat) feat.innerHTML = HERO.map(byId).filter(Boolean).map(card).join('');
   
-  const xmasList = PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3);
-  const xmasIds = xmasList.map(p => p.id);
   const xmas = $('#xmas-cards');
-  if (xmas) xmas.innerHTML = xmasList.map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('');
+  if (xmas) xmas.innerHTML = PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3).map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('');
   
   $$('[data-promo]').forEach(el => { const id = el.dataset.promo, m = PROMOS[id]; if(m) el.innerHTML = `<a class="promo" data-tone="${m.tone}" href="generadores.html?id=${id}"><div class="pm-img"><img src="img/promo-${id}.jpg" alt="" data-e="${m.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="pm-txt"><b>${m.title}</b><span>${m.text}</span></div><span class="pm-go" aria-hidden="true">→</span></a>`; });
   
@@ -262,10 +230,9 @@ if (pg === 'home') {
   
   let cat = 'todo';
   const draw = () => { 
-    const base = PRODUCTS.filter(p => !xmasIds.includes(p.id));   // las 3 de la colección no se repiten
-    const l = (cat === 'todo' ? base : base.filter(p => p.cat === cat)).slice(0, 8); 
+    const l = (cat === 'todo' ? PRODUCTS : PRODUCTS.filter(p => p.cat === cat)).slice(0, 8); 
     const grid = $('#home-grid');
-    if (grid) grid.innerHTML = l.length ? l.map(card).join('') : `<div class="empty">${cat === 'todo' ? 'Pronto añadiremos más trabajos.' : 'Aún no hay modelos en esta categoría.'}</div>`; 
+    if (grid) grid.innerHTML = l.length ? l.map(card).join('') : '<div class="empty">Aún no hay modelos en esta categoría.</div>'; 
     const all = $('#home-all');
     if (all) all.href = 'catalogo.html' + (cat === 'todo' ? '' : '?cat=' + cat); 
   };
@@ -321,7 +288,7 @@ if (pg === 'producto') {
     let genFiles = [];
     const crumb = esGen
       ? `<nav class="crumb"><a href="generadores.html">Generadores</a> / <span>${esc(p.name)}</span></nav>`
-      : `<nav class="crumb"><a href="catalogo.html">Catálogo</a> / <a href="catalogo.html?cat=${p.cat}">${(catOf(p.cat) || {}).name || ''}</a></nav>`;
+      : `<nav class="crumb"><a href="catalogo.html">Catálogo</a> / <a href="catalogo.html?cat=${p.cat}">${catOf(p.cat).name}</a></nav>`;
     const tagGen = esGen ? `<p class="gen-tag">Generador personalizado</p>` : '';
     const gallery = esGen
       ? `<div class="gen-ficha-gal">
@@ -329,13 +296,12 @@ if (pg === 'producto') {
            <div class="gen-ficha-img"><img src="img/gen-${id}-2.jpg" alt="" data-e="${p.emoji}" loading="lazy" onerror="phFix(this)"></div>
            <div class="gen-ficha-img"><img src="img/gen-${id}-3.jpg" alt="" data-e="${p.emoji}" loading="lazy" onerror="phFix(this)"></div>
          </div>`
-      : `<div class="gal-wrap"><div class="pimg gal" style="--tint:${CAT_TINT[p.cat]}"><div class="gal-track" id="gal-track"><div class="gal-s">${pic(p)}</div></div><button type="button" class="gal-nav gal-prev" id="gal-prev" aria-label="Foto anterior" hidden>‹</button><button type="button" class="gal-nav gal-next" id="gal-next" aria-label="Foto siguiente" hidden>›</button><span class="gal-count" id="gal-count" hidden></span></div><div class="gal-thumbs" id="gal-thumbs" hidden></div></div>`;
+      : `<div class="pimg gal" style="--tint:${CAT_TINT[p.cat]}"><div class="gal-track" id="gal-track"><div class="gal-s">${pic(p)}</div></div><div class="gal-dots" id="gal-dots" hidden></div></div>`;
     const zonaImgs = esGen
       ? `<div class="opt"><label>Imágenes de referencia <span class="opt-t">(hasta 3 · 5 MB c/u)</span></label>
            <div class="upl"><label class="drop" for="gen-files">＋ Añadir imágenes</label><input type="file" id="gen-files" accept="image/*" multiple hidden><div class="thumbs" id="gen-thumbs"></div></div>
          </div>`
       : '';
-    const mostrarTalla = !esGen || p.sizes.length >= 2;   // en productos del catálogo siempre se ve Tamaño y Medidas
     const notesLabel = esGen ? 'Notas para el diseño' : 'Notas de personalización';
     
     root.innerHTML = `<div class="pgrid"><div>${gallery}</div><div class="pinfo">
@@ -348,33 +314,41 @@ if (pg === 'producto') {
       ? `<div class="opt"><label>Color</label><div class="pills" data-k="color">${p.colors.map((x, i) => `<button class="pill ${i ? '' : 'on'}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`
       : `<div class="opt"><label>Color</label><p style="padding:8px 0;font-weight:600">${esc(p.colors && p.colors[0] || 'Hueso')}</p></div>`
       }
-      <div class="opt" ${mostrarTalla ? '' : 'hidden'} id="size-selector-container">
+      <div class="opt" ${p.sizes.length < 2 ? 'hidden' : ''} id="size-selector-container">
         <label>Tamaño</label>
         <div class="pills" data-k="size">
           ${p.sizes.map((s, i) => `<button class="pill ${i ? '' : 'on'}" data-v="${i}">${esc(s.label)}</button>`).join('')}
         </div>
-        <div id="size-details-box" class="size-box">
-          <strong>📐 Medidas y detalles:</strong>
-          <span id="dims-v"></span>
-          <div id="size-extras"></div>
+        <div id="size-details-box" style="margin-top: 12px; padding: 12px 16px; background: #F9FAFB; border-radius: 8px; border: 1px solid #E5E7EB; font-size: 13px; color: #4B5563; display: none;">
+          <strong style="color: #111827; display: block; margin-bottom: 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">📐 Medidas y detalles:</strong>
+          <span id="dims-v" style="font-weight: 600; color: #1F2937;"></span>
+          <div id="size-extras" style="margin-top: 6px; font-size: 12px; color: #6B7280; border-top: 1px solid #E5E7EB; padding-top: 6px;"></div>
         </div>
       </div>
       <div class="opt"><label>Cantidad</label><div class="qty"><button id="qm" aria-label="Menos">−</button><span id="qv">1</span><button id="qp" aria-label="Más">+</button></div></div>
       ${zonaImgs}
       <div class="opt"><label for="notes">${notesLabel}</label><textarea id="notes" rows="3" placeholder="Ej.: con mi nombre en la base"></textarea></div>
       <button class="btn big accent" id="add"></button>
-      <ul class="assure"><li>No se cobra nada ahora: te enviamos el enlace de pago tras revisar tu reserva</li><li>Envío gratis: entrega en punto de recogida</li>${esGen ? '<li>Te enviamos un boceto antes de fabricar</li>' : '<li>Personalizable con tus notas</li>'}</ul>
+      <ul class="assure"><li>No se cobra nada ahora: te enviamos el enlace de pago tras revisar tu reserva</li><li>📍 Recogida en punto de entrega · <b>envío gratis</b></li>${esGen ? '<li>Te enviamos un boceto antes de fabricar</li>' : '<li>Puedes personalizarlo con tus notas</li>'}</ul>
       <div style="margin-top:22px"><details><summary>Material y acabado</summary><p>Impreso en 3D bajo demanda. Si quieres un acabado o color especial, indícalo en las notas.</p></details>
       <details><summary>Fabricación y plazos</summary><p>Se fabrica después de tu reserva. Te indicamos el plazo estimado en el correo con el enlace de pago.</p></details>
-      <details><summary>Envío</summary><p>Envío gratis: la entrega se hace en punto de recogida. <a href="legal.html#envios" style="text-decoration:underline">Más información</a>.</p></details></div>
+      <details><summary>Envío</summary><p>La entrega se hace en punto de recogida y el <b>envío es gratis</b> en todos los pedidos. <a href="legal.html#envios" style="text-decoration:underline">Más información</a>.</p></details></div>
     </div></div>
     <div class="buybar"><div><small>Total</small><b id="bp"></b></div><button class="btn" id="add2">Añadir a la cesta</button></div>`;
     
     const upd = () => { 
       const dm = size.dims || p.dims || '';
-      const dimsV = $('#dims-v'), extrasV = $('#size-extras');
-      if (dimsV) dimsV.textContent = dm ? dm.replace(/x/gi, ' × ') + ' mm' : 'Sin medidas indicadas';
-      if (extrasV) extrasV.textContent = p.sizes.length > 1 ? `Precio para este tamaño: ${eur(p.price + size.delta)}` : '';
+      const detailsBox = $('#size-details-box');
+      const dimsV = $('#dims-v');
+      const extrasV = $('#size-extras');
+
+      if (dm && p.sizes.length > 1 && detailsBox) {
+        detailsBox.style.display = 'block';
+        if (dimsV) dimsV.textContent = dm.replace(/x/gi, ' × ') + ' mm';
+        if (extrasV) extrasV.textContent = `Precio para este tamaño: ${eur(p.price + size.delta)}`;
+      } else if (detailsBox) {
+        detailsBox.style.display = 'none';
+      }
 
       const pr = p.price + size.delta; 
       const pp = $('#pp'); if (pp) pp.textContent = eur(pr); 
@@ -385,26 +359,24 @@ if (pg === 'producto') {
     upd();
     
     if (!esGen) {
-      const tr = $('#gal-track'), thumbs = $('#gal-thumbs'), prev = $('#gal-prev'), nextB = $('#gal-next'), cnt = $('#gal-count');
-      const srcs = [`img/${p.id}.jpg`];
-      const cur = () => tr ? Math.max(0, Math.min(srcs.length - 1, Math.round(tr.scrollLeft / (tr.clientWidth || 1)))) : 0;
-      const goTo = i => { if (tr) tr.scrollTo({ left: Math.max(0, Math.min(srcs.length - 1, i)) * tr.clientWidth, behavior: 'smooth' }); };
-      const mark = () => {
-        const i = cur(), multi = srcs.length > 1;
-        if (prev) { prev.hidden = !multi; prev.disabled = i === 0; }
-        if (nextB) { nextB.hidden = !multi; nextB.disabled = i === srcs.length - 1; }
-        if (cnt) { cnt.hidden = !multi; cnt.textContent = `${i + 1} / ${srcs.length}`; }
-        if (thumbs) { thumbs.hidden = !multi; [...thumbs.children].forEach((b, k) => b.classList.toggle('on', k === i)); }
-      };
-      const addThumb = (src, k) => { if (!thumbs) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'gal-th'; b.dataset.d = k; b.setAttribute('aria-label', `Ver foto ${k + 1}`); b.innerHTML = `<img src="${src}" alt="">`; thumbs.appendChild(b); };
-      addThumb(srcs[0], 0);
-      const next = n => { if (n > 10) return; const src = `img/${p.id}-${n}.jpg`, im = new Image(); im.onload = () => { srcs.push(src); const d = document.createElement('div'); d.className = 'gal-s'; d.innerHTML = `<img src="${src}" alt="${esc(p.name)} ${n}" loading="lazy">`; if (tr) tr.appendChild(d); addThumb(src, srcs.length - 1); mark(); next(n + 1); }; im.src = src; };
-      next(2); mark();
+      const tr = $('#gal-track'), dots = $('#gal-dots'), srcs = [`img/${p.id}.jpg`];
+      const drawDots = () => { if(dots) { dots.hidden = srcs.length < 2; dots.innerHTML = srcs.map((_, i) => `<button type="button" data-d="${i}" aria-label="Foto ${i + 1}"></button>`).join(''); mark(); } };
+      const mark = () => { if(!tr || !dots) return; const i = Math.round(tr.scrollLeft / (tr.clientWidth || 1)); [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i)); };
+      const next = n => { if (n > 10) return; const src = `img/${p.id}-${n}.jpg`, im = new Image(); im.onload = () => { srcs.push(src); const d = document.createElement('div'); d.className = 'gal-s'; d.innerHTML = `<img src="${src}" alt="${esc(p.name)} ${n}" loading="lazy">`; if(tr) tr.appendChild(d); drawDots(); next(n + 1); }; im.src = src; };
+      next(2); drawDots();
       if (tr) tr.addEventListener('scroll', mark, { passive: true });
-      if (prev) prev.onclick = () => goTo(cur() - 1);
-      if (nextB) nextB.onclick = () => goTo(cur() + 1);
-      if (thumbs) thumbs.onclick = e => { const b = e.target.closest('button'); if (b) goTo(+b.dataset.d); };
-      if (tr) tr.onclick = e => { if (e.target.closest('.gal-s img')) openLB(srcs, cur()); };
+      if (dots) dots.onclick = e => { const b = e.target.closest('button'); if (b && tr) tr.scrollTo({ left: +b.dataset.d * tr.clientWidth, behavior: 'smooth' }); };
+      if (tr) tr.onclick = e => {
+        if (!e.target.closest('.gal-s img')) return;
+        let i = Math.round(tr.scrollLeft / tr.clientWidth);
+        const lb = document.createElement('div'); lb.className = 'lb';
+        const show = () => lb.innerHTML = `<button class="lb-x" aria-label="Cerrar">✕</button>${srcs.length > 1 ? '<button class="lb-p" aria-label="Anterior">‹</button><button class="lb-n" aria-label="Siguiente">›</button>' : ''}<img src="${srcs[i]}" alt="">`;
+        const close = () => { lb.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+        const go = d => { i = (i + d + srcs.length) % srcs.length; show(); };
+        const key = k => { if (k.key === 'Escape') close(); if (k.key === 'ArrowLeft') go(-1); if (k.key === 'ArrowRight') go(1); };
+        lb.onclick = ev => { if (ev.target.classList.contains('lb-p')) go(-1); else if (ev.target.classList.contains('lb-n')) go(1); else close(); };
+        show(); document.body.appendChild(lb); document.body.style.overflow = 'hidden'; document.addEventListener('keydown', key);
+      };
     }
     if (esGen) {
       const drawThumbs = () => { const th = $('#gen-thumbs'); if(th) th.innerHTML = genFiles.map((x, i) => `<div class="thumb"><img src="${URL.createObjectURL(x)}" alt=""><button type="button" data-gi="${i}" aria-label="Quitar">✕</button></div>`).join(''); };
@@ -480,34 +452,7 @@ if (pg === 'guias') {
   if (guidesEl) guidesEl.innerHTML = GUIDES.map(g => `<article class="art" id="${g.id}"><small>${g.tag}</small><h2>${g.title}</h2><p class="muted">${g.intro}</p><ul>${g.points.map(x => `<li>${x}</li>`).join('')}</ul></article>`).join('');
 }
 
-// ✏️ TRABAJOS A MEDIDA (blog de la página «Diseño a medida»)
-// Fotos: sube a la carpeta img/ las fotos con el id del trabajo → img/medida-virgen.jpg, img/medida-virgen-2.jpg, -3, -4…
-// Para añadir otro trabajo, copia el bloque entre llaves y cambia id, textos y nombre de las fotos.
-const CUSTOM_WORKS = [
-  { id: 'medida-virgen', tag: 'Imagen religiosa', title: 'Una Virgen para una medalla grande',
-    intro: 'Diseño a medida de una imagen de la Virgen para una medalla de gran tamaño, pensada para imprimirse en 3D.',
-    body: ['Encargo a medida: diseñamos desde cero una imagen de la Virgen para una medalla de gran tamaño.'] }
-];
-
-if (pg === 'personalizado') {
-  initCustom($('#custom-slot'));
-  const worksEl = $('#med-works'), strip = $('#med-fotos');
-  if (worksEl) worksEl.innerHTML = CUSTOM_WORKS.map(w => `<article class="med-card" id="${w.id}"><div class="med-img" id="mi-${w.id}"><div class="ph">🖼️</div></div><div class="med-txt"><small>${esc(w.tag)}</small><h3>${esc(w.title)}</h3><p>${esc(w.intro)}</p><details><summary>Ver el trabajo completo</summary><div class="med-body">${w.body.map(t => `<p>${esc(t)}</p>`).join('')}<div class="med-gal" id="mg-${w.id}" hidden></div></div></details></div></article>`).join('');
-  Promise.all(CUSTOM_WORKS.map(w => probeSeries('img/' + w.id, 8))).then(all => {
-    all.forEach((imgs, k) => {
-      if (!imgs.length) return;
-      const w = CUSTOM_WORKS[k], main = $('#mi-' + w.id), gal = $('#mg-' + w.id);
-      if (main) { main.innerHTML = `<img src="${imgs[0]}" alt="${esc(w.title)}">`; main.onclick = () => openLB(imgs, 0); }
-      if (gal && imgs.length > 1) { gal.hidden = false; gal.innerHTML = imgs.slice(1).map((x, i) => `<img src="${x}" alt="" data-i="${i + 1}" loading="lazy">`).join(''); gal.onclick = e => { const im = e.target.closest('img'); if (im) openLB(imgs, +im.dataset.i); }; }
-    });
-    const flat = all.flat();
-    if (strip && flat.length) {
-      strip.hidden = false;
-      strip.innerHTML = flat.slice(0, 4).map((x, i) => `<button type="button" class="med-ph" data-i="${i}"><img src="${x}" alt="" loading="lazy"></button>`).join('');
-      strip.onclick = e => { const b = e.target.closest('.med-ph'); if (b) openLB(flat, +b.dataset.i); };
-    }
-  });
-}
+if (pg === 'personalizado') initCustom($('#custom-slot'));
 
 if (pg === 'carrito') {
   const draw = () => {
@@ -523,7 +468,9 @@ if (pg === 'carrito') {
     if (sum) sum.innerHTML = cart.length ? `
       <p><span>Artículos</span><span>${count()}</span></p>
       <p class="tot"><span>Total estimado</span><span>${eur(t)}</span></p>
-      <div class="notice" style="background:#D1FAE5; border-left:4px solid #059669; color:#065F46; padding:12px; border-radius:4px; margin-bottom:12px">📍 <b>Envío gratis:</b> la entrega se hace en el punto de recogida que elijas.</div>
+      <div class="notice" style="background:#D1FAE5; border-left:4px solid #059669; color:#065F46; padding:12px; border-radius:4px; margin-bottom:12px">
+        📍 <b>Envío gratis:</b> la entrega se hace en el punto de recogida que elijas.
+      </div>
       <div class="notice">No se realizará ningún cobro ahora. Al procesar la reserva recibiremos tu pedido, revisaremos los detalles y te enviaremos un enlace de pago seguro por correo.</div>
       <a class="btn big block accent" href="finalizar.html">Procesar reserva</a>
       <p style="justify-content:center;margin-top:12px"><a href="catalogo.html" style="text-decoration:underline">Seguir comprando</a></p>` : '';
@@ -538,7 +485,7 @@ if (pg === 'finalizar') {
   if (!cart.length && checkout) checkout.innerHTML = '<div class="empty">Tu cesta está vacía. <a href="catalogo.html" style="text-decoration:underline">Ir al catálogo</a></div>';
   else if (checkout) {
     const sum = $('#sum');
-    if (sum) sum.innerHTML = cart.map(i => `<p><span>${i.qty} × ${esc(i.name)}<br><small class="muted">${esc(i.color)} · ${esc(i.size)}</small></span><span>${eur(i.price * i.qty)}</span></p>`).join('') + `<p class="tot"><span>Total estimado</span><span>${eur(total())}</span></p>`;
+    if (sum) sum.innerHTML = cart.map(i => `<p><span>${i.qty} × ${esc(i.name)}<br><small class="muted">${esc(i.color)} · ${esc(i.size)}</small></span><span>${eur(i.price * i.qty)}</span></p>`).join('') + `<p class="tot"><span>Total estimado</span><span>${eur(total())}</span></p><p style="color:#065F46;font-weight:600">📍 Envío gratis · recogida en punto</p>`;
     
     const form = $('#form');
     if (form) form.addEventListener('submit', async e => {
@@ -617,6 +564,7 @@ if (pg === 'seguimiento') {
         const est = d.estado || 'Reserva recibida';
         const estadosLista = typeof ESTADOS !== 'undefined' ? ESTADOS : ['Reserva recibida','Enlace de pago enviado','Pago recibido','En fabricación','Enviado','Entregado','Cancelado'];
         const idx = estadosLista.indexOf(est);
+        const esRecogida = (d.entrega === 'recogida') || (typeof d.direccion === 'string' && /recogida/i.test(d.direccion)) || ((d.items || []).some(it => /recogida/i.test(String(it))));
 
         out.innerHTML = `
           <div style="background: #EEF0FF; padding: 24px; border-radius: 12px; margin-bottom: 24px; text-align: center; border: 1px solid #C7D2FE;">
@@ -625,6 +573,12 @@ if (pg === 'seguimiento') {
             <p style="font-size: 16px; margin: 0;">Estado actual: <b style="color: #4F46E5; font-size: 20px;">${esc(est)}</b></p>
             ${d.fecha ? `<p style="font-size: 13px; color: #6B7280; margin-top: 8px;">📅 Fecha de reserva: ${esc(d.fecha)}</p>` : ''}
           </div>
+
+          ${esRecogida ? `
+          <div style="background:#D1FAE5; border:1px solid #059669; color:#065F46; padding:16px 20px; border-radius:12px; margin-bottom:24px; text-align:center; font-size:15px; font-weight:600">
+            📍 Entrega en punto de recogida · ENVÍO GRATIS
+            ${d.punto_recogida ? `<div style="margin-top:6px; font-weight:400; font-size:14px">Punto: ${esc(d.punto_recogida)}</div>` : ''}
+          </div>` : ''}
           
           <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px;">
             ${estadosLista.map((s, i) => {
