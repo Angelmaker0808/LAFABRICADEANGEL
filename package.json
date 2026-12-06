@@ -1,0 +1,16 @@
+{
+  "name": "la-fabrica-de-angel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Figuras, lámparas, litofanías y objetos impresos en 3D bajo demanda. Reserva sin pagar ahora.",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js && node --check miwebdeimpresion10/app.js && node --check miwebdeimpresion10/backend.js && node --check miwebdeimpresion10/packs.js && node --check miwebdeimpresion10/contenido.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
