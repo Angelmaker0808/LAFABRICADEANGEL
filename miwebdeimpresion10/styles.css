@@ -356,19 +356,25 @@ section#navidad.container{padding-top:1.6rem}
 .trk-items{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:1.4rem}.trk-items h3{font:600 1.1rem Inter,sans-serif;margin-bottom:.7rem}.trk-items ul{padding-left:1.2rem;line-height:1.7;color:#4B5563}
 .trk-err{background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:1.4rem;text-align:center}.trk-err p{margin-top:.6rem;font-size:.98rem}.trk-err a{text-decoration:underline}
 
-/* ===== FASE 6 · paleta neutra moderna (sin tonos tierra), cabecera, catálogo compacto, packs, swatches y generadores ===== */
+/* ===== FASE 6 · Opción C: paleta viva maker (esmeralda + lima + grafito), cabecera, packs, swatches y extras UX ===== */
 :root{
-  --bg:#F6F7F9;--surface:#FFFFFF;--ink:#111827;--muted:#5A6270;--line:#E3E6EC;--soft:#ECEEF2;
-  --accent:#2563EB;--lav:#EFF4FF;--mint:#E6F6EF;--peach:#FFF1E8;--sky:#E7F3FD;--lemon:#FEF7DC;
-  --pine:#134A38;--pine2:#1B6049;--mobile-scale:118%;
+  --bg:#F4F7F5;--surface:#FFFFFF;--ink:#101916;--muted:#4E5E57;--line:#DAE3DE;--soft:#E7EFEA;
+  --accent:#059669;--accent-hi:#047857;--lime:#A3E635;
+  --lav:#E6F7F0;--mint:#DCFCE7;--peach:#FFEDD5;--sky:#E0F2FE;--lemon:#ECFCCB;
+  --pine:#0E3F2E;--pine2:#155942;--mobile-scale:118%;
 }
-.hero,.gen-hero{background:linear-gradient(135deg,#0F172A 0%,#1E293B 62%,#172554 100%)}
-.hero::after{background:linear-gradient(180deg,rgba(15,23,42,.16) 0%,rgba(15,23,42,.58) 100%)}
-.gen-hero::before,.custom::before{background:radial-gradient(circle,rgba(37,99,235,.32),transparent 65%)}
-.eyebrow.lt,.csteps b,.gen-hero .eyebrow{color:#93C5FD}
-.slim{background:linear-gradient(90deg,#111827,#1E293B)}
-.slim li b{border-color:rgba(147,197,253,.55);color:#BFDBFE}
-.trk-head{background:var(--lav);border-color:#BFDBFE}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.accent:hover{background:var(--accent-hi);border-color:var(--accent-hi);opacity:1}
+.hero,.gen-hero{background:linear-gradient(135deg,#0C1F19 0%,#122E24 55%,#0B4230 100%)}
+.hero::after{background:linear-gradient(180deg,rgba(12,31,25,.14) 0%,rgba(12,31,25,.56) 100%)}
+.gen-hero::before,.custom::before{background:radial-gradient(circle,rgba(163,230,53,.24),rgba(5,150,105,.22) 45%,transparent 70%)}
+.custom{background:linear-gradient(135deg,#101B17,#163026)}
+.eyebrow.lt,.csteps b,.gen-hero .eyebrow{color:#BEF264}
+.slim{background:linear-gradient(90deg,#0E211B,#14382C)}
+.slim li b{border-color:rgba(190,242,100,.65);color:#D9F99D}
+.trk-head{background:var(--lav);border-color:#A7F3D0}
+.tag{background:var(--accent);color:#fff}
+.badge{background:var(--accent);color:#fff}
 
 /* Cabecera con más aire (sin amontonar enlaces) */
 .logo,.cart-btn,.links a{white-space:nowrap}
@@ -388,15 +394,15 @@ section#navidad.container{padding-top:1.6rem}
 .page-head.cat-head h1{font-size:1.85rem;line-height:1.1}
 
 /* Inicio · banners de generadores limpios con flecha circular */
-.promo{padding:.8rem 1.2rem .8rem .85rem;gap:1.05rem;border-radius:8px;border:1px solid rgba(17,24,39,.07)}
-.pm-img{flex:0 0 4.5rem;height:4.5rem;border-radius:6px;border:1px solid rgba(17,24,39,.06)}
-.pm-kicker{display:block;font-style:normal;font-size:.64rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:.15rem}
+.promo{padding:.8rem 1.2rem .8rem .85rem;gap:1.05rem;border-radius:8px;border:1px solid rgba(16,25,22,.08)}
+.pm-img{flex:0 0 4.5rem;height:4.5rem;border-radius:6px;border:1px solid rgba(16,25,22,.06)}
+.pm-kicker{display:block;font-style:normal;font-size:.64rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-hi);margin-bottom:.15rem}
 .pm-txt b{font-size:1.24rem;line-height:1.18;color:var(--ink)}
 .pm-txt span{font-size:.9rem;margin-top:.15rem}
 .pm-go{flex:0 0 2.4rem;height:2.4rem;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:1rem;transition:transform .2s,background .2s}
 .promo:hover .pm-go{transform:translateX(3px);background:var(--accent)}
 
-/* Inicio · bloque de packs equilibrado y mostrando el descuento */
+/* Inicio · bloque de packs y categorías equilibrados */
 .home-packs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.3rem}
 .home-packs .tag{display:inline-block}
 .home-packs .catname{display:block}
@@ -404,16 +410,36 @@ section#navidad.container{padding-top:1.6rem}
 .home-packs h3{font-size:.98rem}
 .home-packs .price{font-size:.94rem}
 .home-packs .add{font-size:.72rem;padding:.65rem;margin-top:.7rem}
+.cats{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 
-/* Muestras de color (productos individuales y packs) */
-.sw-dot{display:inline-block;width:.92rem;height:.92rem;border-radius:50%;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
-.sw-dot.light{box-shadow:inset 0 0 0 1px rgba(0,0,0,.28)}
+/* Inicio · bloque cercano "Nuestro taller · Dos hermanos" */
+.story-band{background:linear-gradient(135deg,#ECFDF5,#F7FEE7);border:1px solid #BBF7D0;border-radius:8px;padding:1.7rem 1.8rem;display:grid;gap:1.1rem;align-items:center}
+.story-band h2{font-size:1.55rem;line-height:1.15}
+.story-band p{color:var(--muted);font-size:.94rem;margin-top:.35rem;max-width:44rem}
+@media(min-width:768px){.story-band{grid-template-columns:1fr auto;padding:2rem 2.3rem}}
+
+/* Muestras de color (tarjetas de catálogo, productos individuales y packs) */
+.sw-dot{display:inline-block;width:.92rem;height:.92rem;border-radius:50%;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
+.sw-dot.light{box-shadow:inset 0 0 0 1px rgba(0,0,0,.3)}
 .pill-sw{display:inline-flex;align-items:center;gap:.45rem;text-transform:capitalize}
+.card-sw{display:flex;align-items:center;gap:.28rem;margin-top:.42rem;flex-wrap:wrap}
+.card-sw .sw-dot{width:.68rem;height:.68rem}
+.card-sw small{font-size:.66rem;color:var(--muted);font-weight:600;margin-left:.1rem}
 
-/* Producto y Packs · columna izquierda y configurador unificado */
+/* Producto y Packs · columna izquierda, compartir, regalo y configurador unificado */
 .pgrid{align-items:start}
 .pmedia,.pinfo{min-width:0}
 .pmedia{display:flex;flex-direction:column;gap:1.2rem}
+.crumb-row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-bottom:.7rem}
+.crumb-row .crumb{margin-bottom:0}
+.share-btn{display:inline-flex;align-items:center;gap:.35rem;padding:.35rem .7rem;border:1px solid var(--line);border-radius:99px;background:var(--surface);font-size:.76rem;font-weight:600;color:var(--muted);transition:.16s;white-space:nowrap}
+.share-btn svg{width:.9rem;height:.9rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.share-btn:hover{border-color:var(--accent);color:var(--accent-hi);background:var(--lav)}
+.gift-chk{display:flex;align-items:flex-start;gap:.7rem;margin-top:1rem;padding:.75rem .95rem;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:pointer;transition:.16s}
+.gift-chk:hover{border-color:var(--accent)}
+.gift-chk input{width:1.1rem;height:1.1rem;margin-top:.15rem;accent-color:var(--accent);flex:0 0 auto}
+.gift-chk b{display:block;font-size:.88rem;color:var(--ink)}
+.gift-chk small{display:block;font-size:.78rem;color:var(--muted);margin-top:.08rem}
 .pp-save{display:inline-block;margin-left:.45rem;padding:.18rem .55rem;border-radius:99px;background:#D1FAE5;color:#065F46;font:600 .76rem Inter,sans-serif;vertical-align:middle}
 
 .pack-cfg{margin:1.2rem 0 .4rem;padding:1.15rem 1.2rem;border-radius:8px}
@@ -427,9 +453,9 @@ section#navidad.container{padding-top:1.6rem}
 .pk-cfg-main{min-width:0}
 .pk-cfg-top{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem}
 .pk-cfg-top .pk-name{font-size:.95rem;line-height:1.25}
-.pk-cfg-top .pk-name span{color:var(--accent)}
+.pk-cfg-top .pk-name span{color:var(--accent-hi)}
 .pk-mini-link{font-size:.74rem;color:var(--muted);white-space:nowrap;border-bottom:1px solid transparent;transition:.15s}
-.pk-mini-link:hover{color:var(--accent);border-color:var(--accent)}
+.pk-mini-link:hover{color:var(--accent-hi);border-color:var(--accent-hi)}
 .pk-meta{display:block;font-size:.78rem;color:var(--muted);margin-top:.12rem}
 .pk-sw-wrap{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-top:.48rem}
 .pk-chosen{font-size:.78rem;color:var(--muted)}
@@ -439,13 +465,13 @@ section#navidad.container{padding-top:1.6rem}
 .pk-sw-btn.has-dot{width:1.75rem;height:1.75rem;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);background:#fff;transition:transform .15s,border-color .15s,box-shadow .15s}
 .pk-sw-btn.has-dot .sw-dot{width:1.15rem;height:1.15rem}
 .pk-sw-btn.has-dot:hover{transform:scale(1.08);border-color:var(--ink)}
-.pk-sw-btn.has-dot.on{background:#fff;border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,.22);transform:scale(1.08)}
+.pk-sw-btn.has-dot.on{background:#fff;border-color:var(--accent);box-shadow:0 0 0 2px rgba(5,150,105,.25);transform:scale(1.08)}
 .pk-sw-btn:not(.has-dot){min-height:1.85rem;padding:0 .6rem;font-size:.76rem}
 .pack-cfg .pk-save{margin-top:.9rem;padding-top:.8rem;font-size:.92rem}
 
 /* Bloque descriptivo de producto orientado a conversión */
 .prod-extra{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:1.3rem 1.4rem}
-.px-kicker{display:block;font-size:.66rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:.4rem}
+.px-kicker{display:block;font-size:.66rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-hi);margin-bottom:.4rem}
 .px-lead{font-size:.96rem;color:var(--ink);line-height:1.6}
 .px-specs{display:grid;grid-template-columns:1fr 1fr;gap:.8rem 1.1rem;margin:1.05rem 0;padding:.95rem 0;border-block:1px solid var(--line)}
 .px-specs dt{font-size:.68rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}

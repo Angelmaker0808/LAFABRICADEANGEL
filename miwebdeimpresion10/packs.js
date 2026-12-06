@@ -21,6 +21,7 @@
    Para añadir otro pack, copia un bloque { ... }, pégalo debajo (con su coma) y cambia los datos.
    Los dos packs de abajo son EJEMPLOS: edítalos o bórralos.
    ===================================================================== */
+// AUTO-PACKS-START
 const PACKS_CONFIG = [
   {
     id: 'pack-mesa-navidena',
@@ -45,3 +46,4 @@ const PACKS_CONFIG = [
     descripcion: 'Decora tu árbol con tres piezas divertidas y ahorra comprándolas juntas.'
   }
 ];
+// AUTO-PACKS-END

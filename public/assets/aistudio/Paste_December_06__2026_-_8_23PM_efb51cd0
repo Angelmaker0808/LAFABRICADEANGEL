@@ -1,0 +1,932 @@
+/* ============================================================
+   Estudio Terra · v20  (= tu v19 con 3 arreglos mínimos)
+   1) Tallas "S:20x20x20;M:30x30x30" -> la web recibe talla y medidas por separado
+   2) Gramos, minutos y duración YA NO se publican en la web (solo se usan en la hoja y el correo)
+   3) Correo del administrador: bloque PRODUCCIÓN (duración + gramos por filamento)
+   Todo lo demás es igual que tu v19.
+   ============================================================ */
+
+const ADMIN_EMAIL = 'sesionesocus@gmail.com';
+const SHEET_NAME = 'Pedidos';
+const NOTIF_SHEET = 'Notificaciones';
+const CLIENTES_SHEET = 'Clientes';
+const FINANZAS_SHEET = 'Finanzas';
+const PRODUCTOS_SHEET = 'Productos';
+const CATEGORIAS_SHEET = 'Categorias';
+const CONFIG_SHEET = 'Config';
+const STOCK_SHEET = 'StockFilamento';
+const MAX = 5000;
+
+const GITHUB_APPJS_PATH = 'miwebdeimpresion10/app.js';
+
+const COL_PEDIDO = {
+  FECHA: 1, CODIGO: 2, TIPO: 3, NOMBRE: 4, EMAIL: 5, TELEFONO: 6,
+  DIRECCION: 7, ARTICULOS: 8, TOTAL: 9, NOTAS: 10, ESTADO: 11,
+  METODO_PAGO: 12, ENTREGA: 13, PUNTO_RECOGIDA: 14
+};
+const HEADERS_PEDIDO = ['Fecha','Código','Tipo','Nombre','Email','Teléfono','Dirección/Recogida','Artículos','Total','Notas','Estado','Método pago','Entrega','Punto recogida'];
+
+const EMPRESA = {
+  nombre: 'Estudio Terra', nif: 'TU_NIF_AQUI', direccion: 'TU_DIRECCION_AQUI',
+  email: 'hola@estudioterra.com', web: 'lafabricadeangel.sesionesocus.workers.dev'
+};
+
+const ESTADOS = ['Reserva recibida','Enlace de pago enviado','Pago recibido','En fabricación','Enviado','Entregado','Cancelado'];
+const MENSAJES_ESTADO = {
+  'Reserva recibida': 'Hemos recibido tu reserva. En 24-48 h te enviaremos el enlace de pago.',
+  'Enlace de pago enviado': 'Te hemos enviado el enlace de pago. Cuando lo completes, empezaremos a preparar tu pieza.',
+  'Pago recibido': '¡Pago confirmado! Gracias por confiar en nosotros. Tu pieza ya está en cola de fabricación.',
+  'En fabricación': '¡Buenas noticias! Tu pieza está siendo impresa ahora mismo.',
+  'Enviado': 'Tu pedido ya está en camino. Recibirás el número de seguimiento por email.',
+  'Entregado': '¡Tu pedido ha sido entregado! Esperamos que te encante.',
+  'Cancelado': 'Tu pedido ha sido cancelado. Si tienes dudas, responde a este correo.'
+};
+const COLORES_ESTADO = {
+  'Reserva recibida': { bg: '#FEF3C7', fg: '#92400E' }, 'Enlace de pago enviado': { bg: '#DBEAFE', fg: '#1E40AF' },
+  'Pago recibido': { bg: '#D1FAE5', fg: '#065F46' }, 'En fabricación': { bg: '#FED7AA', fg: '#9A3412' },
+  'Enviado': { bg: '#E0E7FF', fg: '#3730A3' }, 'Entregado': { bg: '#BBF7D0', fg: '#065F46' }, 'Cancelado': { bg: '#FEE2E2', fg: '#991B1B' }
+};
+
+const PROD_COL = {
+  ID: 1, NOMBRE: 2, DESC: 3, CAT: 4, CAT2: 5, COLORES: 6, TALLAS: 7,
+  FIL1: 8, GRAMOS1: 9, FIL2: 10, GRAMOS2: 11, FIL3: 12, GRAMOS3: 13, FIL4: 14, GRAMOS4: 15,
+  MINUTOS: 16, DURACION: 17, MULT: 18,
+  S_COSTE: 19, S_BASE: 20, S_IVA: 21, S_TOTAL: 22,
+  M_COSTE: 23, M_BASE: 24, M_IVA: 25, M_TOTAL: 26,
+  L_COSTE: 27, L_BASE: 28, L_IVA: 29, L_TOTAL: 30,
+  BADGE: 31, DESTACADO: 32, PERSONALIZABLE: 33, ACTIVO: 34
+};
+const NUM_PROD_COLS = 34;
+
+const PRODUCTOS_HEADERS = [
+  'ID (auto)', 'Nombre', 'Descripción', 'Categoría', 'Categoría 2', 'Colores (coma)', 'Tallas (; con dims)',
+  'Fil 1', 'g (;)', 'Fil 2', 'g (;)', 'Fil 3', 'g (;)', 'Fil 4', 'g (;)',
+  'Minutos (;)', 'Duración (;)', 'Multiplicador (;)',
+  '[S] Coste', '[S] Base', '[S] IVA', '[S] Total',
+  '[M] Coste', '[M] Base', '[M] IVA', '[M] Total',
+  '[L] Coste', '[L] Base', '[L] IVA', '[L] Total',
+  'Badge', 'Destacado', 'Personalizable', 'Activo'
+];
+
+function str(v) { return (v == null ? '' : String(v)).trim(); }
+function num(x) { return parseFloat(String(x).replace(',', '.')) || 0; }
+function r2(x) { return Math.round(x * 100) / 100; }
+function splitSemis(raw) { const s = str(raw); return s ? s.split(';').map(x => x.trim()).filter(Boolean) : []; }
+function splitCommas(raw) { const s = str(raw); return s ? s.split(',').map(x => x.trim()).filter(Boolean) : []; }
+function formatEur(n) {
+  const val = (typeof n === 'number' && isFinite(n)) ? n : (parseFloat(String(n||0).replace(',','.').replace(/[^\d.\-]/g,'')) || 0);
+  return val.toFixed(2).replace('.', ',') + ' €';
+}
+function parseDur(x) {
+  if (x === '' || x == null) return 0;
+  if ( typeof x === 'number') return x;
+  const s = String(x).trim().toLowerCase();
+  const m = s.match(/^(\d+)\s*(?:h|:)\s*(\d+)?/);
+  if (m) return parseInt(m[1], 10) * 60 + (parseInt(m[2], 10) || 0);
+  return num(s);
+}
+function fmtDur(min) {
+  if (!min) return '—';
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min';
+}
+function slugify(text) {
+  const from = 'áàäâãéèëêíìïîóòöôõúùüûñç', to = 'aaaaaeeeeiiiiooooouuuunc';
+  let s = '';
+  const lower = text.toLowerCase();
+  for (let i = 0; i < lower.length; i++) {
+    const c = lower[i];
+    const idx = from.indexOf(c);
+    s += idx >= 0 ? to[idx] : c;
+  }
+  return s.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+
+// "S:20x20x20" -> { label: "S", dims: "20x20x20" } · "Único" -> { label: "Único", dims: "" }
+function splitTalla(t) {
+  const s = str(t);
+  const i = s.indexOf(':');
+  return i >= 0 ? { label: s.slice(0, i).trim(), dims: s.slice(i + 1).trim() } : { label: s, dims: '' };
+}
+
+function hasUI() { try { SpreadsheetApp.getUi(); return true; } catch (e) { return false; } }
+function showAlert(title, msg) {
+  if (hasUI()) { try { SpreadsheetApp.getUi().alert(title, msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch(e) {} }
+  Logger.log(title + ' :: ' + msg);
+}
+function askConfirm(title, msg) {
+  if (!hasUI()) return false;
+  try { return SpreadsheetApp.getUi().alert(title, msg, SpreadsheetApp.getUi().ButtonSet.YES_NO) === SpreadsheetApp.getUi().Button.YES; } catch(e) { return false; }
+}
+
+// --- WEB & SEGUIMIENTO (Blindado contra errores de red) ---
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    appendToSheet(data);
+    notifyAdmin(data);
+    notifyClient(data);
+    return jsonResponse({ ok: true, codigo: data.codigo });
+  } catch (err) { return jsonResponse({ ok: false, error: String(err) }); }
+}
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  const cb = p.callback;
+  if (p.action === 'status') {
+    const res = lookupStatus(p.codigo || '', p.email || '');
+    return cb ? jsonp(cb, res) : jsonResponse(res);
+  }
+  return cb ? jsonp(cb, { ok: true }) : jsonResponse({ ok: true });
+}
+
+function lookupStatus(codigo, email) {
+  if (!codigo || !email) return { ok: false, error: 'Faltan datos' };
+  const sh = getSheet();
+  const rows = sh.getDataRange().getValues();
+  const cUp = codigo.trim().toUpperCase(), eLow = email.trim().toLowerCase();
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const r = rows[i];
+    if ((r[COL_PEDIDO.CODIGO-1]||'').toString().trim().toUpperCase() === cUp &&
+        (r[COL_PEDIDO.EMAIL-1]||'').toString().trim().toLowerCase() === eLow) {
+      return {
+        ok: true, codigo: r[COL_PEDIDO.CODIGO-1],
+        nombre: (r[COL_PEDIDO.NOMBRE-1]||'').toString().split(' ')[0],
+        estado: r[COL_PEDIDO.ESTADO-1] || 'Reserva recibida',
+        fecha: r[0] ? Utilities.formatDate(new Date(r[0]), Session.getScriptTimeZone(), 'dd/MM/yyyy') : '',
+        total: r[COL_PEDIDO.TOTAL-1] || '',
+        items: (r[COL_PEDIDO.ARTICULOS-1]||'').toString().split('\n').filter(Boolean)
+      };
+    }
+  }
+  return { ok: false, error: 'No encontrado. Revisa el código y el email.' };
+}
+
+function getSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) { sh = ss.insertSheet(SHEET_NAME); setupHeaders(sh); }
+  return sh;
+}
+
+function setupHeaders(sh) {
+  sh.getRange(1, 1, 1, HEADERS_PEDIDO.length).setValues([HEADERS_PEDIDO]);
+  sh.getRange(1, 1, 1, HEADERS_PEDIDO.length).setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF').setFontSize(10).setHorizontalAlignment('center').setVerticalAlignment('middle');
+  sh.setFrozenRows(1);
+  [140,110,80,150,200,110,240,300,90,220,160,120,110,160].forEach((w,i) => sh.setColumnWidth(i+1, w));
+  sh.setRowHeight(1, 32);
+}
+
+function parseTotal(t) {
+  if (typeof t === 'number' && isFinite(t)) return t;
+  const n = parseFloat(String(t||0).replace(',','.').replace(/[^\d.\-]/g,''));
+  return isFinite(n) ? n : 0;
+}
+
+function appendToSheet(d) {
+  const sh = getSheet();
+  const items = (d.items||[]).map(i => {
+    const parts = [`${i.qty}× ${i.name}`];
+    if (i.color) parts.push(`Color: ${i.color}`);
+    if (i.size) parts.push(`Talla: ${i.size}`);
+    return parts.join(' · ');
+  }).join('\n');
+  
+  let tipo = 'Reserva';
+  if (d.type === 'request') tipo = 'A medida';
+  else if (d.type === 'contact') tipo = 'Contacto';
+  else if ((d.items||[]).some(i => i.files && i.files.length)) tipo = 'Generador';
+
+  // CORRECCIÓN: Dirección limpia, sin "true"
+  let dirText = "";
+  if (d.entrega === 'recogida') {
+    dirText = "Recogida en: " + (d.punto_recogida || "Punto acordado");
+  } else if (d.direccion && typeof d.direccion === 'object') {
+    dirText = `${d.direccion.calle || ''}, ${d.direccion.cp || ''} ${d.direccion.ciudad || ''}`;
+  } else {
+    dirText = str(d.direccion);
+  }
+
+  sh.appendRow([new Date(), d.codigo || '—', tipo, d.nombre || '', d.email || '', d.telefono || '', dirText, items, parseTotal(d.total), d.notas || '', 'Reserva recibida', d.metodo_pago || '—', d.entrega || '—', d.punto_recogida || '—']);
+  const lr = sh.getLastRow();
+  sh.getRange(lr, COL_PEDIDO.TOTAL).setNumberFormat('#,##0.00" €"');
+  sh.getRange(lr, COL_PEDIDO.NOTAS).setNumberFormat('@').setHorizontalAlignment('left');
+}
+
+// --- TRIGGERS Y EDICIÓN (Arreglo del doble popup) ---
+function borrarTriggersDuplicados() {
+  const triggers = ScriptApp.getProjectTriggers();
+  triggers.forEach(t => {
+    if (t.getHandlerFunction() === 'onEdit') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+}
+
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sh = e.range.getSheet();
+    const row = e.range.getRow(), col = e.range.getColumn();
+    if (row < 2) return;
+
+    if (sh.getName() === SHEET_NAME && col === COL_PEDIDO.ESTADO) {
+      const nuevo = (e.value||'').toString().trim();
+      const anterior = (e.oldValue||'').toString().trim();
+      if (!nuevo || nuevo === anterior) return;
+      if (ESTADOS.indexOf(nuevo) === -1) { e.range.setNote('⚠️ Estado no válido.'); return; }
+      
+      const r = sh.getRange(row, 1, 1, COL_PEDIDO.ESTADO).getValues()[0];
+      const email = (r[COL_PEDIDO.EMAIL-1]||'').toString().trim();
+      const nombre = (r[COL_PEDIDO.NOMBRE-1]||'').toString().trim();
+      const codigo = (r[COL_PEDIDO.CODIGO-1]||'').toString();
+      if (!email) return;
+      if (!hasUI()) return;
+      
+      const ui = SpreadsheetApp.getUi();
+      const resp = ui.alert('📧 Enviar correo al cliente', 'Estado: ' + nuevo + '\nCliente: ' + nombre + '\nEmail: ' + email + '\n\n¿Avisar por correo?', ui.ButtonSet.YES_NO);
+      
+      if (resp === ui.Button.YES) {
+        MailApp.sendEmail({ to: email, subject: `Tu pedido ${codigo} — ${nuevo}`, htmlBody: emailEstado({ codigo, nombre, estado: nuevo }), name: EMPRESA.nombre });
+        registrarNotificacion(codigo, email, nuevo, 'estado', 'OK', 'Envío confirmado');
+        e.range.setNote('📧 Correo enviado · ' + new Date().toLocaleString('es-ES'));
+      } else {
+        registrarNotificacion(codigo, email, nuevo, 'estado', 'NO', 'Usuario decidió no enviar');
+      }
+      return;
+    }
+
+    if (sh.getName() === PRODUCTOS_SHEET) {
+      recalcProductRow(sh, row);
+    }
+  } catch (err) { Logger.log('onEdit: ' + err); }
+}
+
+function registrarNotificacion(codigo, email, estado, tipo, resultado, detalle) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(NOTIF_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(NOTIF_SHEET);
+    sh.appendRow(['Fecha','Código','Email','Estado','Tipo','Resultado','Detalle']);
+    sh.getRange(1,1,1,7).setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+    sh.setFrozenRows(1);
+  }
+  sh.appendRow([new Date(), codigo, email, estado, tipo, resultado, detalle||'']);
+}
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('🛠️ Estudio Terra')
+    .addItem('🚀 Configurar hojas nuevas', 'setupSheets')
+    .addSeparator()
+    .addItem('🔧 Generar IDs', 'generarIds')
+    .addItem('🔄 Recalcular todos los productos', 'recalcAllProducts')
+    .addItem('📤 Sincronizar productos a la web', 'sincronizarProductos')
+    .addSeparator()
+    .addItem('⚙️ Configurar hoja Pedidos', 'configurarHoja')
+    .addItem('👥 Actualizar clientes', 'crearClientes')
+    .addItem('💰 Actualizar finanzas', 'crearFinanzas')
+    .addSeparator()
+    .addItem('🧪 Test GitHub', 'testGitHub')
+    .addToUi();
+}
+
+// --- GITHUB ---
+function getGitHubConfig() {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('GITHUB_TOKEN');
+  const owner = props.getProperty('GITHUB_OWNER');
+  const repo = props.getProperty('GITHUB_REPO');
+  const branch = props.getProperty('GITHUB_BRANCH') || 'main';
+  if (!token || !owner || !repo) throw new Error('Falta configuración GitHub.');
+  return { token, owner, repo, branch };
+}
+function getGitHubFile(path) {
+  const cfg = getGitHubConfig();
+  const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}?ref=${cfg.branch}`;
+  const resp = UrlFetchApp.fetch(url, { headers: { 'Authorization': 'token ' + cfg.token, 'Accept': 'application/vnd.github.v3+json' }, muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw new Error('GitHub GET ' + path + ' → ' + resp.getResponseCode());
+  const data = JSON.parse(resp.getContentText());
+  const content = Utilities.newBlob(Utilities.base64Decode(data.content.replace(/\s/g, ''))).getDataAsString();
+  return { content, sha: data.sha };
+}
+function pushToGitHub(path, content, message) {
+  const cfg = getGitHubConfig();
+  const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}`;
+  const existing = getGitHubFile(path);
+  const payload = { message, content: Utilities.base64Encode(content, Utilities.Charset.UTF_8), sha: existing.sha, branch: cfg.branch };
+  const resp = UrlFetchApp.fetch(url, { method: 'PUT', headers: { 'Authorization': 'token ' + cfg.token, 'Accept': 'application/vnd.github.v3+json' }, contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
+  const code = resp.getResponseCode();
+  if (code !== 200 && code !== 201) throw new Error('GitHub PUT → ' + code);
+}
+
+// --- SETUP HOJAS (Con desplegable de categorías restaurado) ---
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const hayDatos = ['Productos','Categorias','Config','StockFilamento'].some(n => {
+    const s = ss.getSheetByName(n);
+    return s && s.getLastRow() > 1;
+  });
+  if (hayDatos && !askConfirm('⚠️ Borrar y recrear hojas', 'Se van a BORRAR las hojas principales. Si tienes datos, se perderán.\n\n¿Continuar?')) {
+    showAlert('Cancelado', 'No se ha hecho nada.');
+    return;
+  }
+  ['Productos', 'Categorias', 'Config', 'StockFilamento'].forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (sh) ss.deleteSheet(sh);
+  });
+
+  // CONFIG
+  const cfg = ss.insertSheet('Config');
+  cfg.getRange('A1:B1').setValues([['Parámetro', 'Valor']]);
+  cfg.getRange('A2:B5').setValues([['Coste por hora de trabajo (€)', 5], ['Embalaje por pieza (€)', 0.30], ['Buffer para IRPF (0.20 = 20%)', 0.20], ['IVA (0.21 = 21%)', 0.21]]);
+  cfg.getRange('A1:B1').setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+  cfg.setFrozenRows(1); cfg.setColumnWidth(1, 300).setColumnWidth(2, 120);
+
+  // CATEGORIAS
+  const cat = ss.insertSheet('Categorias');
+  cat.getRange('A1:C1').setValues([['ID', 'Nombre', 'Activo']]);
+  cat.getRange(2, 1, 9, 3).setValues([
+    ['navidad', 'Navidad', true], ['decoracion', 'Decoración', true], ['organizacion', 'Organización', true],
+    ['llaveros', 'Llaveros', true], ['litofanias', 'Litofanías', true], ['iluminacion', 'Iluminación', true],
+    ['estatuas', 'Estatuas', true], ['cofrade', 'Cofrade', true], ['tecnologia', 'Tecnología', true]
+  ]);
+  cat.getRange('A1:C1').setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+  cat.getRange(2, 3, 10, 1).insertCheckboxes();
+  cat.setFrozenRows(1);
+
+  // STOCK
+  const stock = ss.insertSheet('StockFilamento');
+  stock.getRange('A1:E1').setValues([['ID', 'Material', 'Color', 'Gramos disponibles', 'Precio por kg (€)']]);
+  stock.getRange(2, 1, 5, 5).setValues([
+    ['pla-hueso', 'PLA', 'Hueso', 1000, 14], ['pla-terracota', 'PLA', 'Terracota', 1000, 14],
+    ['pla-verde-pino', 'PLA', 'Verde pino', 1000, 14], ['pla-negro', 'PLA', 'Negro mate', 1000, 14],
+    ['petg-negro', 'PETG', 'Negro mate', 1000, 18]
+  ]);
+  stock.getRange('A1:E1').setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+  stock.setFrozenRows(1); stock.getRange('D2:D200').setNumberFormat('#,##0" g"');
+
+  // PRODUCTOS
+  const prod = ss.insertSheet('Productos');
+  if (prod.getMaxColumns() < NUM_PROD_COLS) prod.insertColumnsAfter(prod.getMaxColumns(), NUM_PROD_COLS - prod.getMaxColumns());
+  prod.getRange(1, 1, 1, NUM_PROD_COLS).setValues([PRODUCTOS_HEADERS]);
+  prod.getRange(1, 1, 1, NUM_PROD_COLS).setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF').setFontSize(10).setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+  prod.setFrozenRows(1); prod.setRowHeight(1, 70);
+  
+  const colWidths = [130,180,240,130,140, 220,260, 140,80, 140,80, 140,80, 140,80, 80,80, 80, 75,75,75,75, 75,75,75,75, 75,75,75,75, 90,90,110, 70];
+  colWidths.forEach((w,i) => prod.setColumnWidth(i+1, w));
+
+  // DESPLEGABLE DE CATEGORÍAS (Restaurado)
+  const catRule = SpreadsheetApp.newDataValidation().requireValueInRange(cat.getRange('A2:A20'), true).setAllowInvalid(true).build();
+  prod.getRange(2, PROD_COL.CAT, 500, 1).setDataValidation(catRule);
+  prod.getRange(2, PROD_COL.CAT2, 500, 1).setDataValidation(catRule);
+
+  const filRule = SpreadsheetApp.newDataValidation().requireValueInRange(stock.getRange('A2:A200'), true).setAllowInvalid(true).build();
+  [PROD_COL.FIL1, PROD_COL.FIL2, PROD_COL.FIL3, PROD_COL.FIL4].forEach(c => prod.getRange(2, c, 500, 1).setDataValidation(filRule));
+  
+  prod.getRange(2, PROD_COL.ACTIVO, 500, 1).insertCheckboxes();
+  const euroCols = [PROD_COL.S_COSTE, PROD_COL.S_BASE, PROD_COL.S_IVA, PROD_COL.S_TOTAL, PROD_COL.M_COSTE, PROD_COL.M_BASE, PROD_COL.M_IVA, PROD_COL.M_TOTAL, PROD_COL.L_COSTE, PROD_COL.L_BASE, PROD_COL.L_IVA, PROD_COL.L_TOTAL];
+  euroCols.forEach(c => prod.getRange(2, c, 500, 1).setNumberFormat('#,##0.00" €"'));
+  prod.getRange(2, PROD_COL.MULT, 500, 1).setNumberFormat('0.0');
+
+  showAlert('✅ Hojas creadas', 'Sistema v20 listo. Desplegables de categoría restaurados.');
+}
+
+// --- CÁLCULO DE PRODUCTOS ---
+function recalcProductRow(sh, row) {
+  const rowData = sh.getRange(row, 1, 1, NUM_PROD_COLS).getValues()[0];
+  const id = str(rowData[PROD_COL.ID - 1]);
+  if (!id) {
+    [PROD_COL.S_COSTE, PROD_COL.S_BASE, PROD_COL.S_IVA, PROD_COL.S_TOTAL, PROD_COL.M_COSTE, PROD_COL.M_BASE, PROD_COL.M_IVA, PROD_COL.M_TOTAL, PROD_COL.L_COSTE, PROD_COL.L_BASE, PROD_COL.L_IVA, PROD_COL.L_TOTAL].forEach(c => sh.getRange(row, c).clearContent());
+    return;
+  }
+
+  const cfg = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG_SHEET);
+  let costoHora = 5, embalaje = 0.30, bufferIRPF = 0.20, ivaRate = 0.21;
+  if (cfg) {
+    const v = cfg.getRange('B2:B5').getValues();
+    costoHora = parseFloat(v[0][0]) || 5; embalaje = parseFloat(v[1][0]) || 0.30;
+    bufferIRPF = parseFloat(v[2][0]) || 0.20; ivaRate = parseFloat(v[3][0]) || 0.21;
+  }
+
+  const stock = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(STOCK_SHEET);
+  const priceMap = {};
+  if (stock) stock.getRange('A2:E200').getValues().forEach(r => { if (r[0]) priceMap[str(r[0])] = parseFloat(r[4]) || 0; });
+
+  const tallasRaw = str(rowData[PROD_COL.TALLAS - 1]);
+  const sizesLabels = tallasRaw ? splitSemis(tallasRaw) : ['Único'];
+  const nSizes = Math.min(sizesLabels.length, 3);
+
+  const fil1 = str(rowData[PROD_COL.FIL1 - 1]), fil2 = str(rowData[PROD_COL.FIL2 - 1]);
+  const fil3 = str(rowData[PROD_COL.FIL3 - 1]), fil4 = str(rowData[PROD_COL.FIL4 - 1]);
+  const grams1 = splitSemis(rowData[PROD_COL.GRAMOS1 - 1]), grams2 = splitSemis(rowData[PROD_COL.GRAMOS2 - 1]);
+  const grams3 = splitSemis(rowData[PROD_COL.GRAMOS3 - 1]), grams4 = splitSemis(rowData[PROD_COL.GRAMOS4 - 1]);
+  const mins = splitSemis(rowData[PROD_COL.MINUTOS - 1]);
+
+  const mults = splitSemis(rowData[PROD_COL.MULT - 1]);
+  const multS = num(mults[0]) || 2;
+  const multM = num(mults[1]) || multS;
+  const multL = num(mults[2]) || multS;
+  const multsArr = [multS, multM, multL];
+
+  const res = { S: {}, M: {}, L: {} };
+  const keys = ['S', 'M', 'L'];
+
+  for (let k = 0; k < nSizes; k++) {
+    let matCost = 0;
+    const g1 = k < grams1.length ? num(grams1[k]) : 0;
+    const g2 = k < grams2.length ? num(grams2[k]) : 0;
+    const g3 = k < grams3.length ? num(grams3[k]) : 0;
+    const g4 = k < grams4.length ? num(grams4[k]) : 0;
+
+    if (fil1 && g1 > 0 && priceMap[fil1]) matCost += g1 * priceMap[fil1] / 1000;
+    if (fil2 && g2 > 0 && priceMap[fil2]) matCost += g2 * priceMap[fil2] / 1000;
+    if (fil3 && g3 > 0 && priceMap[fil3]) matCost += g3 * priceMap[fil3] / 1000;
+    if (fil4 && g4 > 0 && priceMap[fil4]) matCost += g4 * priceMap[fil4] / 1000;
+
+    const min = k < mins.length ? num(mins[k]) : 0;
+    const labourCost = (min / 60) * costoHora;
+    const costeTotal = r2(matCost + labourCost + embalaje);
+
+    const mult = multsArr[k];
+    const objetivoNeto = costeTotal * mult;
+    const precioBase = r2(objetivoNeto / (1 - bufferIRPF));
+    const ivaVal = r2(precioBase * ivaRate);
+    const precioFinal = r2(precioBase + ivaVal);
+
+    res[keys[k]] = { coste: costeTotal, base: precioBase, iva: ivaVal, total: precioFinal };
+  }
+
+  sh.getRange(row, PROD_COL.S_COSTE).setValue(res.S.coste || ''); sh.getRange(row, PROD_COL.S_BASE).setValue(res.S.base || '');
+  sh.getRange(row, PROD_COL.S_IVA).setValue(res.S.iva || ''); sh.getRange(row, PROD_COL.S_TOTAL).setValue(res.S.total || '');
+  sh.getRange(row, PROD_COL.M_COSTE).setValue(res.M.coste || ''); sh.getRange(row, PROD_COL.M_BASE).setValue(res.M.base || '');
+  sh.getRange(row, PROD_COL.M_IVA).setValue(res.M.iva || ''); sh.getRange(row, PROD_COL.M_TOTAL).setValue(res.M.total || '');
+  sh.getRange(row, PROD_COL.L_COSTE).setValue(res.L.coste || ''); sh.getRange(row, PROD_COL.L_BASE).setValue(res.L.base || '');
+  sh.getRange(row, PROD_COL.L_IVA).setValue(res.L.iva || ''); sh.getRange(row, PROD_COL.L_TOTAL).setValue(res.L.total || '');
+}
+
+function recalcAllProducts() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(PRODUCTOS_SHEET);
+  if (!sh) return;
+  const data = sh.getDataRange().getValues();
+  let count = 0;
+  for (let r = 1; r < data.length; r++) {
+    const id = str(data[r][PROD_COL.ID - 1]);
+    const nombre = str(data[r][PROD_COL.NOMBRE - 1]);
+    if (!id && nombre) sh.getRange(r + 1, PROD_COL.ID).setValue(slugify(nombre));
+    recalcProductRow(sh, r + 1);
+    if (data[r][PROD_COL.ID - 1] || nombre) count++;
+  }
+  showAlert('✅ Recalculados', count + ' productos.');
+}
+
+function generarIds() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(PRODUCTOS_SHEET);
+  if (!sh) return;
+  const data = sh.getDataRange().getValues();
+  let count = 0;
+  for (let r = 1; r < data.length; r++) {
+    if (!str(data[r][PROD_COL.ID - 1]) && str(data[r][PROD_COL.NOMBRE - 1])) {
+      sh.getRange(r + 1, PROD_COL.ID).setValue(slugify(str(data[r][PROD_COL.NOMBRE - 1])));
+      count++;
+    }
+  }
+  showAlert('✅ IDs', count + ' generados.');
+}
+
+// --- SYNC ---
+function sincronizarProductos() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const prod = ss.getSheetByName(PRODUCTOS_SHEET);
+  const cats = ss.getSheetByName(CATEGORIAS_SHEET);
+  if (!prod || !cats) { showAlert('Error', 'Faltan hojas'); return; }
+
+  const data = prod.getDataRange().getValues();
+  const catData = cats.getDataRange().getValues();
+  const activeCats = [];
+  for (let r = 1; r < catData.length; r++) {
+    if (catData[r][2] === true) activeCats.push({ id: str(catData[r][0]), name: str(catData[r][1]) });
+  }
+
+  const productos = [];
+  for (let r = 1; r < data.length; r++) {
+    const row = data[r];
+    if (row[PROD_COL.ACTIVO - 1] !== true) continue;
+    const id = str(row[PROD_COL.ID - 1]);
+    const nombre = str(row[PROD_COL.NOMBRE - 1]);
+    if (!nombre) continue;
+    const precioS = parseFloat(row[PROD_COL.S_TOTAL - 1]) || 0;
+    productos.push({ id: id || '(auto)', nombre, precio: precioS, categoria: str(row[PROD_COL.CAT - 1]) || 'decoracion', row });
+  }
+
+  if (productos.length === 0) { showAlert('Sin productos', 'Añade productos y márcalos como "Activo".'); return; }
+  if (!askConfirm('📤 Confirmar sincronización', 'Productos a publicar: ' + productos.length + '\n\n¿Continuar?')) return;
+
+  try {
+    let idsAuto = 0;
+    for (let r = 1; r < data.length; r++) {
+      if (!str(data[r][PROD_COL.ID - 1]) && str(data[r][PROD_COL.NOMBRE - 1])) {
+        const newId = slugify(str(data[r][PROD_COL.NOMBRE - 1]));
+        prod.getRange(r + 1, PROD_COL.ID).setValue(newId);
+        data[r][PROD_COL.ID - 1] = newId;
+        idsAuto++;
+      }
+    }
+
+    const jsProducts = generateProductsJS(data);
+    const jsCats = generateCatsJS(activeCats);
+
+    const file = getGitHubFile(GITHUB_APPJS_PATH);
+    let appJs = file.content;
+    appJs = replaceBlock(appJs, 'PRODUCTS', jsProducts);
+    appJs = replaceBlock(appJs, 'CATS', jsCats);
+    
+    pushToGitHub(GITHUB_APPJS_PATH, appJs, 'Sincronizar v20 · ' + new Date().toLocaleString('es-ES'));
+    showAlert('✅ Sincronizado', 'Productos: ' + productos.length + '\nIDs generados: ' + idsAuto);
+  } catch (e) {
+    showAlert('❌ Error', e.message);
+  }
+}
+
+function replaceBlock(source, constName, newContent) {
+  const startMarker = `// AUTO-${constName}-START`;
+  const endMarker = `// AUTO-${constName}-END`;
+  if (source.includes(startMarker) && source.includes(endMarker)) {
+    const startIdx = source.indexOf(startMarker);
+    const endIdx = source.indexOf(endMarker) + endMarker.length;
+    return source.slice(0, startIdx) + `${startMarker}\n${newContent}\n${endMarker}` + source.slice(endIdx);
+  }
+  const startPattern = `const ${constName} = [`;
+  const startIdx = source.indexOf(startPattern);
+  if (startIdx === -1) return source;
+  let depth = 0, i = startIdx + startPattern.length - 1;
+  for (; i < source.length; i++) {
+    if (source[i] === '[') depth++;
+    if (source[i] === ']') { depth--; if (depth === 0) break; }
+  }
+  return source.slice(0, startIdx) + `${startMarker}\n${newContent}\n${endMarker}` + source.slice(i + 2);
+}
+
+// Lo que se publica en la web: SOLO nombre, precio, colores, tallas (con medidas) y precio por talla.
+// Gramos, minutos y duración se quedan en la hoja (y en el correo del administrador).
+function generateProductsJS(data) {
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
+  const lines = [];
+  for (let r = 1; r < data.length; r++) {
+    const row = data[r];
+    if (row[PROD_COL.ACTIVO - 1] !== true) continue;
+    const id = str(row[PROD_COL.ID - 1]);
+    const nombre = str(row[PROD_COL.NOMBRE - 1]);
+    if (!id || !nombre) continue;
+
+    const desc = str(row[PROD_COL.DESC - 1]);
+    const cat = str(row[PROD_COL.CAT - 1]) || 'decoracion';
+    const cat2 = str(row[PROD_COL.CAT2 - 1]);
+    const coloresRaw = str(row[PROD_COL.COLORES - 1]);
+    const tallasRaw = str(row[PROD_COL.TALLAS - 1]);
+    const badge = str(row[PROD_COL.BADGE - 1]);
+    const destacado = row[PROD_COL.DESTACADO - 1] === true || str(row[PROD_COL.DESTACADO - 1]).toUpperCase() === 'TRUE';
+    const personalizable = row[PROD_COL.PERSONALIZABLE - 1] === true || str(row[PROD_COL.PERSONALIZABLE - 1]).toUpperCase() === 'TRUE';
+
+    // Precio con IVA de cada talla (S, M, L) en el mismo orden que las tallas de la columna G
+    const preciosK = [
+      parseFloat(row[PROD_COL.S_TOTAL - 1]) || 0,
+      parseFloat(row[PROD_COL.M_TOTAL - 1]) || 0,
+      parseFloat(row[PROD_COL.L_TOTAL - 1]) || 0
+    ];
+    const precioBase = preciosK[0] || preciosK[1] || preciosK[2] || 0;
+
+    const sizeRaw = tallasRaw ? splitSemis(tallasRaw) : ['Único'];
+
+    const opts = [];
+    if (destacado) opts.push('featured: 1');
+    if (badge) opts.push(`badge: "${esc(badge)}"`);
+    if (desc) opts.push(`desc: "${esc(desc)}"`);
+    if (personalizable) opts.push('personalizable: true');
+
+    const coloresArr = coloresRaw ? splitCommas(coloresRaw) : ['Único'];
+    opts.push(`colors: [${coloresArr.map(c => `"${esc(c)}"`).join(', ')}]`);
+
+    const sizesObj = sizeRaw.map((raw, k) => {
+      const t = splitTalla(raw);
+      const pk = preciosK[k] || 0;
+      const delta = pk > 0 ? r2(pk - precioBase) : 0;
+      return `{label:"${esc(t.label)}",delta:${delta},dims:"${esc(t.dims)}"}`;
+    });
+    opts.push(`sizes: [${sizesObj.join(', ')}]`);
+
+    const catsArr = [cat];
+    if (cat2) catsArr.push(cat2);
+    if (catsArr.length > 1) opts.push(`cats: [${catsArr.map(c => `"${c}"`).join(', ')}]`);
+
+    const optStr = opts.length > 0 ? `, { ${opts.join(', ')} }` : '';
+    lines.push(`  P('${id}', '${nombre.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', ${precioBase}, '📦', '${cat}'${optStr})`);
+  }
+  return `const PRODUCTS = [\n${lines.join(',\n')}\n];`;
+}
+
+function generateCatsJS(activeCats) {
+  const lines = activeCats.map(c => `  { id: '${c.id}', name: '${c.name.replace(/'/g, "\\'")}', blurb: '' }`);
+  return `const CATS = [\n${lines.join(',\n')}\n];`;
+}
+
+// --- CONFIGURACIÓN PEDIDOS (Arreglo triggers) ---
+function configurarHoja() {
+  borrarTriggersDuplicados(); // <-- ESTO ARREGLA EL DOBLE POPUP
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) sh = ss.insertSheet(SHEET_NAME);
+  setupHeaders(sh);
+  sh.getRange(2, 1, MAX, HEADERS_PEDIDO.length).setNumberFormat('@');
+  sh.getRange(2, COL_PEDIDO.FECHA, MAX, 1).setNumberFormat('dd/MM/yyyy HH:mm');
+  sh.getRange(2, COL_PEDIDO.TOTAL, MAX, 1).setNumberFormat('#,##0.00" €"');
+  sh.getRange(2, COL_PEDIDO.NOTAS, MAX, 1).setNumberFormat('@').setHorizontalAlignment('left');
+  const rule = SpreadsheetApp.newDataValidation().requireValueInList(ESTADOS, true).setAllowInvalid(false).build();
+  sh.getRange(2, COL_PEDIDO.ESTADO, MAX, 1).setDataValidation(rule);
+  const range = sh.getRange(2, COL_PEDIDO.ESTADO, MAX, 1);
+  const existing = sh.getConditionalFormatRules().filter(r => !r.getRanges().some(rg => rg.getColumn() === COL_PEDIDO.ESTADO));
+  const newRules = Object.entries(COLORES_ESTADO).map(([est, c]) =>
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(est).setBackground(c.bg).setFontColor(c.fg).setBold(true).setRanges([range]).build());
+  sh.setConditionalFormatRules(existing.concat(newRules));
+  
+  ScriptApp.newTrigger('onEdit').forSpreadsheet(ss).onEdit().create();
+  showAlert('✅ Pedidos', 'Desplegable + colores + trigger único listo (sin duplicados).');
+}
+
+// --- CLIENTES Y FINANZAS ---
+function crearClientes() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const src = ss.getSheetByName(SHEET_NAME); if (!src) return;
+  const data = src.getDataRange().getValues().slice(1);
+  const map = {};
+  data.forEach(r => {
+    const email = str(r[COL_PEDIDO.EMAIL-1]).toLowerCase();
+    if (!email) return;
+    if (!map[email]) map[email] = { email, nombre: r[COL_PEDIDO.NOMBRE-1], telefono: r[COL_PEDIDO.TELEFONO-1], direccion: r[COL_PEDIDO.DIRECCION-1], pedidos: 0, total: 0, ultimo: null };
+    map[email].pedidos++;
+    map[email].total += parseTotal(r[COL_PEDIDO.TOTAL-1]);
+    const f = r[COL_PEDIDO.FECHA-1];
+    if (f && (!map[email].ultimo || new Date(f) > new Date(map[email].ultimo))) map[email].ultimo = f;
+  });
+  let sh = ss.getSheetByName(CLIENTES_SHEET); if (!sh) sh = ss.insertSheet(CLIENTES_SHEET);
+  sh.clear();
+  const h = ['Email','Nombre','Teléfono','Dirección','Nº pedidos','Total gastado','Último pedido'];
+  sh.appendRow(h);
+  sh.getRange(1,1,1,h.length).setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+  sh.setFrozenRows(1);
+  Object.values(map).sort((a,b)=>b.total - a.total).forEach(c => sh.appendRow([c.email, c.nombre, c.telefono, c.direccion, c.pedidos, c.total, c.ultimo||'']));
+  showAlert('✅ Clientes', Object.keys(map).length + ' clientes.');
+}
+
+function crearFinanzas() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const src = ss.getSheetByName(SHEET_NAME); if (!src) return;
+  const data = src.getDataRange().getValues().slice(1);
+  const map = {};
+  data.forEach(r => {
+    const f = r[COL_PEDIDO.FECHA-1]; if (!f) return;
+    const d = new Date(f);
+    const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
+    if (!map[key]) map[key] = { key, pedidos: 0, total: 0 };
+    map[key].pedidos++;
+    map[key].total += parseTotal(r[COL_PEDIDO.TOTAL-1]);
+  });
+  let sh = ss.getSheetByName(FINANZAS_SHEET); if (!sh) sh = ss.insertSheet(FINANZAS_SHEET);
+  sh.clear();
+  const h = ['Mes','Nº pedidos','Facturación','Base imponible','IVA 21%','Trimestre'];
+  sh.appendRow(h);
+  sh.getRange(1,1,1,h.length).setFontWeight('bold').setBackground('#4F46E5').setFontColor('#FFFFFF');
+  sh.setFrozenRows(1);
+  Object.values(map).sort((a,b)=>a.key.localeCompare(b.key)).forEach(m => {
+    const base = m.total / 1.21;
+    const iva = m.total - base;
+    const [y, mo] = m.key.split('-');
+    sh.appendRow([m.key, m.pedidos, m.total, base, iva, y + ' T' + Math.ceil(parseInt(mo,10) / 3)]);
+  });
+  showAlert('✅ Finanzas', 'Actualizadas.');
+}
+
+// --- PRODUCCIÓN (solo para el correo del administrador) ---
+function bloqueProduccion(items) {
+  try {
+    if (!items || !items.length) return '';
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(PRODUCTOS_SHEET);
+    if (!sh) return '';
+    const data = sh.getDataRange().getValues();
+    const byId = {}, byName = {};
+    for (let r = 1; r < data.length; r++) {
+      const id = str(data[r][PROD_COL.ID - 1]);
+      const nm = str(data[r][PROD_COL.NOMBRE - 1]).toLowerCase();
+      if (id) byId[id] = data[r];
+      if (nm) byName[nm] = data[r];
+    }
+    const filName = {};
+    const st = ss.getSheetByName(STOCK_SHEET);
+    if (st) st.getRange('A2:C200').getValues().forEach(r => { if (r[0]) filName[str(r[0])] = (str(r[1]) + ' ' + str(r[2])).trim(); });
+
+    const FILS = [[PROD_COL.FIL1, PROD_COL.GRAMOS1], [PROD_COL.FIL2, PROD_COL.GRAMOS2], [PROD_COL.FIL3, PROD_COL.GRAMOS3], [PROD_COL.FIL4, PROD_COL.GRAMOS4]];
+    let totalMin = 0;
+    const totalFil = {};
+    let html = '';
+
+    items.forEach(it => {
+      const row = byId[str(it.id)] || byName[str(it.name).toLowerCase()];
+      const qty = Number(it.qty) || 1;
+      if (!row) { html += '<p style="margin:6px 0;font-size:12px">• ' + it.name + ': no encontrado en Productos</p>'; return; }
+
+      const tallasRaw = str(row[PROD_COL.TALLAS - 1]);
+      const labels = (tallasRaw ? splitSemis(tallasRaw) : ['Único']).map(t => splitTalla(t).label);
+      let k = labels.indexOf(str(it.size)); if (k < 0) k = 0;
+
+      const durs = splitSemis(row[PROD_COL.DURACION - 1]);
+      const dur = k < durs.length ? parseDur(durs[k]) : 0;
+      totalMin += dur * qty;
+
+      const partes = [];
+      FILS.forEach(([cf, cg]) => {
+        const fid = str(row[cf - 1]);
+        if (!fid) return;
+        const gl = splitSemis(row[cg - 1]);
+        const g = (k < gl.length ? num(gl[k]) : 0) * qty;
+        if (g > 0) { totalFil[fid] = (totalFil[fid] || 0) + g; partes.push((filName[fid] || fid) + ' ' + Math.round(g) + ' g'); }
+      });
+
+      html += '<p style="margin:8px 0;font-size:12px"><b>' + qty + '× ' + it.name + ' (' + (it.size || labels[k]) + ')</b><br>' +
+        'Impresión: ' + fmtDur(dur) + (qty > 1 ? ' c/u · ' + fmtDur(dur * qty) + ' total' : '') + '<br>' +
+        (partes.join(' · ') || 'Sin filamentos definidos') + '</p>';
+    });
+
+    const tot = Object.keys(totalFil).map(f => (filName[f] || f) + ' ' + Math.round(totalFil[f]) + ' g').join(' · ');
+    return '<div style="background:#F5F6F8;border-radius:8px;padding:14px;margin-top:18px"><div style="font-size:10px;color:#5F6573;letter-spacing:1.5px;margin-bottom:6px">PRODUCCIÓN</div>' +
+      html + '<p style="margin:10px 0 0;font-size:12px;border-top:1px solid #E4E6EC;padding-top:8px"><b>Tiempo total:</b> ' + fmtDur(totalMin) +
+      '<br><b>Filamento total:</b> ' + (tot || '—') + '</p></div>';
+  } catch (e) { Logger.log('bloqueProduccion: ' + e); return ''; }
+}
+
+// --- CORREOS ---
+function notifyAdmin(d) {
+  const subj = d.type === 'contact' ? `Contacto: ${d.nombre}` : `Nuevo pedido ${d.codigo} — ${d.nombre}`;
+  try {
+    MailApp.sendEmail({ to: ADMIN_EMAIL, subject: subj, htmlBody: emailResumen(d, true), name: EMPRESA.nombre });
+    if (d.codigo) registrarNotificacion(d.codigo, ADMIN_EMAIL, 'ADMIN', 'nuevo', 'OK', subj);
+  } catch(e) { Logger.log('Error correo admin: ' + e); }
+}
+function notifyClient(d) {
+  if (!d.email || d.type === 'contact') return;
+  let att = null;
+  try { att = generarFacturaPDF(d); } catch(e) { Logger.log('Error PDF: ' + e); }
+  const opts = { to: d.email, subject: `Hemos recibido tu reserva ${d.codigo}`, htmlBody: emailResumen(d, false), name: EMPRESA.nombre };
+  if (att) opts.attachments = [att];
+  try {
+    MailApp.sendEmail(opts);
+    if (d.codigo) registrarNotificacion(d.codigo, d.email, 'Reserva recibida', 'inicial', 'OK', 'Reserva recibida');
+  } catch(e) {
+    if (d.codigo) registrarNotificacion(d.codigo, d.email, '', 'inicial', 'ERROR', String(e));
+  }
+}
+
+function emailResumen(d, esAdmin) {
+  const first = (d.nombre||'').split(' ')[0];
+  const items = (d.items||[]).map(i => {
+    let detail = '';
+    if (i.color) detail += `<span style="display:inline-block;background:#F3F4F6;padding:2px 8px;border-radius:4px;font-size:11px;margin-right:4px">🎨 ${i.color}</span>`;
+    if (i.size) detail += `<span style="display:inline-block;background:#EDE9FE;padding:2px 8px;border-radius:4px;font-size:11px">📐 ${i.size}</span>`;
+    return '<tr><td style="padding:12px;border-bottom:1px solid #F0F0F5;font-size:14px"><b>'+i.name+'</b>'+(detail?'<div style="margin-top:6px">'+detail+'</div>':'')+'</td><td style="padding:12px;border-bottom:1px solid #F0F0F5;text-align:center;font-size:14px;color:#5F6573">×'+(i.qty||1)+'</td><td style="padding:12px;border-bottom:1px solid #F0F0F5;text-align:right;font-size:14px;font-weight:600">'+(i.price?formatEur(i.price*(i.qty||1)):'—')+'</td></tr>';
+  }).join('');
+  
+  const intro = esAdmin ? 'Ha entrado un nuevo pedido. Revisa los detalles abajo.' : `Hola <b>${first}</b>,<br><br>Hemos recibido tu reserva correctamente. Adjuntamos la factura simplificada. En 24-48 h te enviaremos el enlace de pago.`;
+  const aviso = esAdmin ? '' : '<div style="background:#FEF3C7;border-left:4px solid #D97706;padding:16px;margin:20px 0;font-size:13px;color:#92400E"><b>Nota sobre el envío:</b> Los gastos de envío, si proceden, se añadirán y detallarán en el enlace de pago que te enviaremos.</div>';
+  const boton = esAdmin ? '' : '<div style="text-align:center;margin-top:24px"><a href="https://lafabricadeangel.sesionesocus.workers.dev/seguimiento.html" style="display:inline-block;background:#4F46E5;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600">Seguir estado de mi pedido</a></div>';
+  const produccion = esAdmin ? bloqueProduccion(d.items) : '';
+
+  return `<div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;max-width:600px;margin:auto;background:#F5F6F8;padding:20px">
+      <div style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 6px rgba(0,0,0,0.05)">
+        <div style="background:#4F46E5;color:#fff;padding:24px;text-align:center">
+          <div style="font-family:Georgia,serif;font-size:24px;font-weight:bold">${EMPRESA.nombre}</div>
+          <div style="font-size:12px;letter-spacing:2px;opacity:.8;margin-top:6px;text-transform:uppercase">${esAdmin ? 'NUEVO PEDIDO RECIBIDO' : 'RESERVA CONFIRMADA'}</div>
+        </div>
+        <div style="padding:24px">
+          <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#374151">${intro}</p>
+          ${d.codigo ? `<div style="background:#EEF0FF;border-radius:8px;padding:16px;text-align:center;margin-bottom:20px"><div style="font-size:11px;color:#5F6573;letter-spacing:1.5px;text-transform:uppercase">Código de reserva</div><div style="font-family:monospace;font-size:22px;font-weight:bold;color:#4F46E5;margin-top:6px">${d.codigo}</div></div>` : ''}
+          <table style="width:100%;border-collapse:collapse;background:#FAFAFD;border-radius:8px;overflow:hidden;margin-top:16px">
+            <thead><tr style="background:#E0E7FF"><th style="padding:10px 12px;text-align:left;font-size:12px;color:#4F46E5">Producto</th><th style="padding:10px 12px;text-align:center;font-size:12px;color:#4F46E5">Cant.</th><th style="padding:10px 12px;text-align:right;font-size:12px;color:#4F46E5">Total</th></tr></thead>
+            <tbody>${items}</tbody>
+          </table>
+          <table style="width:100%;margin-top:16px;font-size:14px">
+            <tr><td style="padding:10px 12px;font-weight:bold;border-top:2px solid #E4E6EC">Total estimado</td><td style="padding:10px 12px;font-weight:bold;color:#4F46E5;text-align:right;border-top:2px solid #E4E6EC;font-size:20px">${formatEur(d.total)}</td></tr>
+          </table>
+          ${aviso}${boton}${produccion}
+        </div>
+        <div style="background:#FAFAFD;padding:20px;text-align:center;font-size:12px;color:#6B7280;border-top:1px solid #E5E7EB">
+          <b>${EMPRESA.nombre}</b><br>${EMPRESA.direccion} · ${EMPRESA.email}<br><a href="https://${EMPRESA.web}" style="color:#4F46E5;text-decoration:none">${EMPRESA.web}</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+function emailEstado(d) {
+  const msg = MENSAJES_ESTADO[d.estado] || 'Hemos actualizado el estado de tu pedido.';
+  return `<div style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;max-width:600px;margin:auto;background:#F5F6F8;padding:20px">
+      <div style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 6px rgba(0,0,0,0.05)">
+        <div style="background:#4F46E5;color:#fff;padding:24px;text-align:center">
+          <div style="font-family:Georgia,serif;font-size:24px;font-weight:bold">${EMPRESA.nombre}</div>
+          <div style="font-size:12px;letter-spacing:2px;opacity:.8;margin-top:6px;text-transform:uppercase">ACTUALIZACIÓN DE ESTADO</div>
+        </div>
+        <div style="padding:24px;text-align:center">
+          <p style="font-size:16px;color:#374151">Hola <b>${(d.nombre||'').split(' ')[0]}</b>,</p>
+          <p style="font-size:15px;color:#6B7280;margin-bottom:20px">Tu pedido <b>${d.codigo}</b> ha pasado a:</p>
+          <div style="background:#EEF0FF;border-radius:8px;padding:20px;margin:20px 0">
+            <div style="font-family:Georgia,serif;font-size:26px;font-weight:bold;color:#4F46E5">${d.estado}</div>
+          </div>
+          <p style="color:#4B5563;font-size:14px;line-height:1.6;max-width:450px;margin:auto">${msg}</p>
+          <div style="text-align:center;margin-top:28px">
+            <a href="https://lafabricadeangel.sesionesocus.workers.dev/seguimiento.html" style="display:inline-block;background:#4F46E5;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600">Ver estado detallado</a>
+          </div>
+        </div>
+        <div style="background:#FAFAFD;padding:20px;text-align:center;font-size:12px;color:#6B7280;border-top:1px solid #E5E7EB">
+          ${EMPRESA.nombre} · <a href="https://${EMPRESA.web}" style="color:#4F46E5;text-decoration:none">${EMPRESA.web}</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+function generarFacturaPDF(d) {
+  const ss = SpreadsheetApp.create('Factura_' + (d.codigo||'temp'));
+  const sh = ss.getActiveSheet();
+  sh.setHiddenGridlines(true);
+  sh.setColumnWidth(1, 30); sh.setColumnWidth(2, 250); sh.setColumnWidth(3, 70); sh.setColumnWidth(4, 100); sh.setColumnWidth(5, 100); sh.setColumnWidth(6, 30);
+  
+  const head = sh.getRange('A1:F4'); head.merge();
+  head.setValue(EMPRESA.nombre.toUpperCase()).setBackground('#4F46E5').setFontColor('#FFFFFF').setFontSize(22).setFontWeight('bold').setFontFamily('Georgia').setHorizontalAlignment('center').setVerticalAlignment('middle');
+  
+  const sub = sh.getRange('A5:F5'); sub.merge();
+  sub.setValue('FACTURA SIMPLIFICADA · Nº ' + (d.codigo||'—')).setBackground('#EEF0FF').setFontColor('#4F46E5').setFontSize(12).setFontWeight('bold').setHorizontalAlignment('center');
+  
+  let row = 7;
+  sh.getRange('A' + row + ':B' + row).merge().setValue('EMISOR:').setFontWeight('bold').setFontSize(10).setFontColor('#5F6573'); row++;
+  sh.getRange('A' + row + ':B' + row).merge().setValue(EMPRESA.nombre + '\nNIF: ' + EMPRESA.nif + '\n' + EMPRESA.direccion + '\n' + EMPRESA.email).setFontSize(10).setWrap(true); row+=3;
+  
+  sh.getRange('A' + row + ':B' + row).merge().setValue('CLIENTE:').setFontWeight('bold').setFontSize(10).setFontColor('#5F6573'); row++;
+  sh.getRange('A' + row + ':B' + row).merge().setValue((d.nombre||'—') + '\n' + (d.email||'') + '\n' + (d.telefono||'')).setFontSize(10).setWrap(true); row+=3;
+  
+  const hr = row;
+  sh.getRange(row, 2, 1, 4).setValues([['Producto / Detalle','Cant.','Precio Unit.','Total']]).setBackground('#4F46E5').setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(10).setHorizontalAlignment('center');
+  row++;
+  
+  let subtotal = 0;
+  (d.items||[]).forEach((i, idx) => {
+    const qty = Number(i.qty)||0, price = parseTotal(i.price), tot = qty * price;
+    subtotal += tot;
+    let productLabel = i.name||'';
+    if (i.size) productLabel += ' [Talla: ' + i.size + ']';
+    if (i.color) productLabel += ' · Color: ' + i.color;
+    
+    sh.getRange(row, 2).setValue(productLabel).setFontSize(10).setWrap(true);
+    sh.getRange(row, 3).setValue(qty).setFontSize(10).setHorizontalAlignment('center');
+    sh.getRange(row, 4).setValue(price || 0).setNumberFormat('#,##0.00" €"').setHorizontalAlignment('right');
+    sh.getRange(row, 5).setValue(tot || 0).setNumberFormat('#,##0.00" €"').setHorizontalAlignment('right');
+    if (idx % 2 === 1) sh.getRange(row, 2, 1, 4).setBackground('#FAFAFD');
+    row++;
+  });
+  
+  sh.getRange(hr, 2, row - hr, 4).setBorder(true,true,true,true,true,true,'#E4E6EC', SpreadsheetApp.BorderStyle.SOLID);
+  row++;
+  
+  const baseImp = subtotal / 1.21;
+  const iva = subtotal - baseImp;
+  
+  sh.getRange(row, 2, 1, 2).merge().setValue('Base Imponible:').setHorizontalAlignment('right').setFontSize(10);
+  sh.getRange(row, 4, 1, 2).merge().setValue(baseImp).setNumberFormat('#,##0.00" €"').setHorizontalAlignment('right').setFontSize(10); row++;
+  
+  sh.getRange(row, 2, 1, 2).merge().setValue('IVA (21%):').setHorizontalAlignment('right').setFontSize(10);
+  sh.getRange(row, 4, 1, 2).merge().setValue(iva).setNumberFormat('#,##0.00" €"').setHorizontalAlignment('right').setFontSize(10); row++;
+  
+  sh.getRange(row, 2, 1, 2).merge().setValue('TOTAL FACTURA:').setBackground('#EEF0FF').setFontWeight('bold').setHorizontalAlignment('right').setFontSize(12);
+  sh.getRange(row, 4, 1, 2).merge().setValue(subtotal).setBackground('#EEF0FF').setFontWeight('bold').setNumberFormat('#,##0.00" €"').setHorizontalAlignment('right').setFontSize(14);
+  
+  SpreadsheetApp.flush();
+  const file = DriveApp.getFileById(ss.getId());
+  const pdf = file.getAs('application/pdf').setName('Factura_' + (d.codigo||'pedido') + '_EstudioTerra.pdf');
+  file.setTrashed(true);
+  return pdf;
+}
+
+function testGitHub() {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('GITHUB_TOKEN');
+  const owner = props.getProperty('GITHUB_OWNER');
+  const repo = props.getProperty('GITHUB_REPO');
+  const branch = props.getProperty('GITHUB_BRANCH') || 'main';
+  let info = 'CONFIGURACIÓN:\n· Token: ' + (token ? '✅' : '❌') + '\n· Owner: "' + (owner || '❌') + '"\n· Repo: "' + (repo || '❌') + '"\n· Ruta: "' + GITHUB_APPJS_PATH + '"\n\n';
+  try {
+    const r = UrlFetchApp.fetch('https://api.github.com/repos/' + owner + '/' + repo + '/contents/' + GITHUB_APPJS_PATH + '?ref=' + branch, { headers: { 'Authorization': 'token ' + token }, muteHttpExceptions: true });
+    info += 'GET app.js: ' + r.getResponseCode() + (r.getResponseCode() === 200 ? ' ✅' : ' ❌');
+  } catch(e) { info += 'Error: ' + e; }
+  showAlert('Test GitHub', info);
+}
+
+function jsonResponse(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+function jsonp(cb, obj) { return ContentService.createTextOutput(cb + '(' + JSON.stringify(obj) + ');').setMimeType(ContentService.MimeType.JAVASCRIPT); }

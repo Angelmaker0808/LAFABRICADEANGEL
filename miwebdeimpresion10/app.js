@@ -1,11 +1,21 @@
 /* ============ Estudio Terra · app.js (vanilla) ============ */
+// AUTO-HOME-START
 const SITE = { name: 'Estudio Terra', email: 'hola@estudioterra.com',
   announce: [['Envío gratis siempre', 'Recogida en tu punto de entrega'], ['Encarga antes del 15/12', 'Y llega a tiempo a Navidad'], ['Reserva sin pagar ahora', 'Te enviamos el enlace de pago al revisar tu pedido']] };
+const HERO = ['Cuenco-de-Papa-Noel', 'Bola-de-Stich', 'Casa-Navideña-Kit'];
+const XMAS_IDS = [];
+const HOME_CATS = ['miniaturas', 'llaveros', 'decoracion', 'personalizable'];
+const HOME_TEXTS = {
+  heroTitle: 'Impresión 3D\nhecha para ti',
+  heroLead: 'Regalos y piezas únicas bajo demanda. Personaliza y reserva sin pagar ahora.',
+  xmasEyebrow: '🎄 Colección Navidad',
+  xmasTitle: 'Regalos para esta Navidad',
+  xmasLead: 'Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.'
+};
+// AUTO-HOME-END
 const FREE_SHIP = 0; // con recogida en punto de entrega el envío es siempre gratis
 const CAT_EMOJI = { packs: '🎁', navidad: '🎄', decoracion: '🏺', organizacion: '📎', llaveros: '🔑', litofanias: '🖼️', iluminacion: '💡', estatuas: '🗿', cofrade: '✝️', tecnologia: '🎧' };
-const HERO = ['Cuenco-de-Papa-Noel', 'Bola-de-Stich', 'Casa-Navideña-Kit'];
 const CAT_TINT = { packs: '#FFF1D6', navidad: '#E3F1EA', decoracion: '#EEF0FF', organizacion: '#E6F2FB', llaveros: '#FFEFE5', litofanias: '#FFF6D6', iluminacion: '#FFF6D6', estatuas: '#ECEBFA', cofrade: '#F3E8F4', tecnologia: '#E6F2FB' };
-const HOME_CATS = ['miniaturas', 'llaveros', 'decoracion', 'personalizable'];
 const PROMOS = {
   estatua: { emoji: '🗿', tone: 'lav', title: 'Tu foto, convertida en estatua', text: 'Un regalo único: envíanos una imagen y la transformamos en una figura 3D.' },
   nombre: { emoji: '🔑', tone: 'mint', title: 'Hazlo con tu nombre', text: 'Llaveros y detalles personalizados con tu nombre o frase. El regalo perfecto.' },
@@ -141,6 +151,7 @@ PRODUCTS.forEach(p => (p.sizes || []).forEach(s => {
   }
 })();
 
+// AUTO-GUIDES-START
 const GUIDES = [
   { id: 'litofania', tag: 'Litofanías', title: 'Cómo elegir la foto perfecta para tu litofanía', intro: 'Una litofanía convierte una foto en relieve que se ve al trasluz. El resultado depende mucho de la imagen de partida.',
     points: ['Elige fotos con buen contraste entre luces y sombras.', 'Los retratos de cerca y con fondo sencillo funcionan mejor que las escenas llenas de detalle.', 'Evita fotos borrosas, muy oscuras o con mucho grano: en relieve se notan más.', 'Envíanos el archivo original, el de mayor tamaño que tengas, no una captura de WhatsApp.', 'Necesitará una luz detrás: una lámpara o una base iluminada cambian mucho el resultado.'] },
@@ -151,6 +162,7 @@ const GUIDES = [
   { id: 'a-medida', tag: 'A medida', title: 'Cómo preparar tu pedido a medida', intro: 'Cuanta más información nos des, más rápido y mejor te podemos proponer una pieza.',
     points: ['Cuéntanos para qué la quieres y dónde va a estar (interior, exterior, si soportará peso).', 'Indica las medidas reales que necesitas, aunque sean aproximadas.', 'Adjunta fotos, bocetos o referencias, aunque estén dibujadas a mano.', 'Si lleva texto, escríbelo exactamente como lo quieres.', 'Dinos colores y tu presupuesto orientativo: te responderemos con una propuesta.'] }
 ];
+// AUTO-GUIDES-END
 
 const pg = document.body.dataset.page;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -166,8 +178,26 @@ const genAsProduct = id => {
 };
 const pic = p => `<img src="img/${p.id}.jpg" alt="${esc(p.name)}" data-e="${p.emoji}" loading="lazy" onerror="phFix(this)">`;
 function phFix(i) { const d = document.createElement('div'); d.className = 'ph'; d.textContent = i.dataset.e; i.replaceWith(d); }
+const COLOR_HEX = {
+  verde: '#2E7D4F', 'verde pino': '#1F5543', rojo: '#C9342B', azul: '#2563EB',
+  negro: '#1C1E22', 'negro mate': '#23262B', blanco: '#F8F9FA', amarillo: '#EAB308',
+  hueso: '#EDE6D6', terracota: '#C46A47', rosa: '#EC4899', morado: '#7C3AED',
+  naranja: '#EA580C', gris: '#6B7280', dorado: '#C89B3C', plateado: '#9CA3AF', marron: '#7C4A2D'
+};
+const swDot = c => {
+  const k = String(c || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const hex = COLOR_HEX[k];
+  return hex ? `<i class="sw-dot${k === 'blanco' || k === 'hueso' ? ' light' : ''}" style="background:${hex}" aria-hidden="true"></i>` : '';
+};
+const cardSwatches = p => {
+  if (p.pack || !p.colors || p.colors.length < 2) return '';
+  const dots = p.colors.slice(0, 6).map(swDot).filter(Boolean);
+  if (!dots.length) return '';
+  const extra = p.colors.length > 6 ? `<small>+${p.colors.length - 6}</small>` : '';
+  return `<div class="card-sw" aria-label="${p.colors.length} colores disponibles">${dots.join('')}${extra}</div>`;
+};
 const card = p => `<a class="card" style="--tint:${CAT_TINT[p.cat]}" href="producto.html?id=${p.id}"><div class="img">${pic(p)}${p.pack && p.pack.descuento > 0 ? `<span class="tag">-${p.pack.descuento}%</span>` : ''}</div>
-  <div class="body"><span class="catname">${catOf(p.cat).name}</span><h3>${esc(p.name)}</h3><div class="price">${p.pack ? `${eur(p.price)}${p.pack.descuento > 0 ? ` <s class="was">${eur(p.pack.base)}</s>` : ''}` : `Desde ${eur(p.price)}`}</div><span class="add">${p.pack ? 'Ver pack' : 'Añadir'}</span></div></a>`;
+  <div class="body"><span class="catname">${catOf(p.cat).name}</span><h3>${esc(p.name)}</h3><div class="price">${p.pack ? `${eur(p.price)}${p.pack.descuento > 0 ? ` <s class="was">${eur(p.pack.base)}</s>` : ''}` : `Desde ${eur(p.price)}`}</div>${cardSwatches(p)}<span class="add">${p.pack ? 'Ver pack' : 'Añadir'}</span></div></a>`;
 function toast(msg, link) {
   const t = $('#toast'); if(!t) return; t.innerHTML = esc(msg) + (link ? ` <a href="${link[0]}">${link[1]}</a>` : ''); t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
@@ -192,9 +222,13 @@ function addItem(it) {
 const NAV = [['catalogo.html', 'Catálogo'], ['generadores.html', 'Generadores'], ['personalizado.html', 'A medida'], ['guias.html', 'Guías'], ['seguimiento.html', 'Sigue tu pedido']];
 const links = NAV.map(([h, t]) => `<a href="${h}">${t}</a>`).join('');
 
+const brandParts = SITE.name.trim().split(/\s+/);
+const logoHTML = brandParts.length > 1
+  ? `${esc(brandParts.slice(0, -1).join(' '))} <span>${esc(brandParts[brandParts.length - 1])}</span>`
+  : esc(SITE.name);
 const topEl = $('#top');
 if (topEl) topEl.innerHTML = `<div class="announce"><div class="track" id="ann">${SITE.announce.map(([b, t]) => `<div class="slide"><b>${b}</b><span class="dot"></span><span>${t}</span></div>`).join('')}</div></div>
-<div class="hbar"><header class="hdr container"><button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="logo" href="index.html">Estudio <span>Terra</span></a>
+<div class="hbar"><header class="hdr container"><button class="burger" id="burger" aria-label="Menú" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="logo" href="index.html">${logoHTML}</a>
 <nav class="links" aria-label="Principal">${links}</nav><a class="cart-btn" href="carrito.html" aria-label="Cesta"><svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4zM3 6h18M16 10a4 4 0 01-8 0"/></svg><span class="tx">Cesta</span><span class="badge" hidden>0</span></a></header>
 <nav class="mmenu container" id="mmenu" hidden>${links}</nav></div>`;
 
@@ -211,7 +245,8 @@ if (bottomEl) bottomEl.innerHTML = `<footer class="ftr"><div class="container fg
 <div class="container copy">© ${new Date().getFullYear()} ${SITE.name}. Todos los derechos reservados.</div></footer><div class="toast" id="toast" role="status"></div>`;
 badge();
 
-const chipsHTML = (cat) => ['todo', ...CATS.map(c => c.id)].map(id => `<button class="chip" data-cat="${id}" aria-pressed="${id === cat}">${id === 'todo' ? 'Todo' : catOf(id).name}<small>${id === 'todo' ? PRODUCTS.length : PRODUCTS.filter(p => p.cat === id).length}</small></button>`).join('');
+const chipsHTML = (cat) => ['todo', ...CATS.map(c => c.id).filter(id => id === cat || PRODUCTS.some(p => p.cat === id))]
+  .map(id => `<button class="chip" data-cat="${id}" aria-pressed="${id === cat}">${id === 'todo' ? 'Todo' : catOf(id).name}<small>${id === 'todo' ? PRODUCTS.length : PRODUCTS.filter(p => p.cat === id).length}</small></button>`).join('');
 
 function customForm() {
   return `<form class="cform" id="custom-form"><div class="field"><label for="cf-tipo">¿Qué quieres pedir?</label><select id="cf-tipo" name="tipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><div class="two"><div class="field"><label for="cf-n">Nombre *</label><input id="cf-n" name="nombre" required autocomplete="name"></div><div class="field"><label for="cf-e">Correo electrónico *</label><input id="cf-e" type="email" name="email" required autocomplete="email"></div></div>
@@ -250,13 +285,24 @@ function initCustom(slot) {
 }
 
 if (pg === 'home') {
+  if (typeof HOME_TEXTS !== 'undefined') {
+    const h1 = $('.hero h1'), hl = $('.hero .lead');
+    if (h1 && HOME_TEXTS.heroTitle) h1.innerHTML = esc(HOME_TEXTS.heroTitle).replace(/\n/g, '<br>');
+    if (hl && HOME_TEXTS.heroLead) hl.textContent = HOME_TEXTS.heroLead;
+    const xe = $('#navidad .eyebrow'), xh = $('#navidad h2'), xp = $('#navidad .xmas > p');
+    if (xe && HOME_TEXTS.xmasEyebrow) xe.textContent = HOME_TEXTS.xmasEyebrow;
+    if (xh && HOME_TEXTS.xmasTitle) xh.innerHTML = esc(HOME_TEXTS.xmasTitle).replace(/\n/g, '<br>');
+    if (xp && HOME_TEXTS.xmasLead) xp.textContent = HOME_TEXTS.xmasLead;
+  }
   const heroArt = $('#hero-art');
-  if (heroArt) heroArt.innerHTML = '<svg viewBox="0 0 300 360" preserveAspectRatio="xMaxYMid meet">' + Array.from({ length: 36 }, (_, i) => { const w = 60 + 70 * Math.abs(Math.sin(i / 5.2)) + (i > 28 ? (i - 28) * 8 : 0); return `<rect x="${150 - w}" y="${330 - i * 9}" width="${w * 2}" height="8" rx="3" fill="hsl(${214 - i * 0.5} 72% ${58 + i * .65}%)"/>`; }).join('') + '</svg>';
+  if (heroArt) heroArt.innerHTML = '<svg viewBox="0 0 300 360" preserveAspectRatio="xMaxYMid meet">' + Array.from({ length: 36 }, (_, i) => { const w = 60 + 70 * Math.abs(Math.sin(i / 5.2)) + (i > 28 ? (i - 28) * 8 : 0); return `<rect x="${150 - w}" y="${330 - i * 9}" width="${w * 2}" height="8" rx="3" fill="hsl(${152 - i * 1.55} 78% ${46 + i * .65}%)"/>`; }).join('') + '</svg>';
   
   const feat = $('#feat');
   if (feat) feat.innerHTML = HERO.map(byId).filter(Boolean).map(card).join('');
   
-  const xmasList = PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3);
+  const customXmas = (typeof XMAS_IDS !== 'undefined' && Array.isArray(XMAS_IDS) && XMAS_IDS.length)
+    ? XMAS_IDS.map(byId).filter(Boolean).slice(0, 3) : [];
+  const xmasList = customXmas.length ? customXmas : PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3);
   // "Últimos trabajos" ignora lo que ya se ve arriba (Destacados y Colección) para que no se repitan las fotos
   const yaMostrados = new Set([...HERO, ...xmasList.map(p => p.id)]);
   const xmas = $('#xmas-cards');
@@ -264,8 +310,16 @@ if (pg === 'home') {
   
   $$('[data-promo]').forEach(el => { const id = el.dataset.promo, m = PROMOS[id]; if(m) el.innerHTML = `<a class="promo" data-tone="${m.tone}" href="generadores.html?id=${id}"><div class="pm-img"><img src="img/promo-${id}.jpg" alt="" data-e="${m.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="pm-txt"><em class="pm-kicker">Generador 3D</em><b>${m.title}</b><span>${m.text}</span></div><span class="pm-go" aria-hidden="true">→</span></a>`; });
   
-  const cats = $('#cats');
-  if (cats) cats.innerHTML = HOME_CATS.map(catOf).filter(Boolean).map(c => `<a class="ctile" href="catalogo.html?cat=${c.id}"><div class="cimg" style="background:${CAT_TINT[c.id] || '#ECEEF2'}"><img src="img/cat-${c.id}.jpg" alt="" data-e="${CAT_EMOJI[c.id] || '📦'}" loading="lazy" onerror="phFix(this)"></div><div class="cname"><b>${c.name}</b><span>${PRODUCTS.filter(p => p.cat === c.id).length}</span></div></a>`).join('');
+  const cats = $('#cats'), catsSec = $('#cats-sec');
+  const activeCats = [...new Set([...HOME_CATS, ...CATS.map(c => c.id)])]
+    .map(catOf)
+    .filter(c => c && PRODUCTS.some(p => p.cat === c.id))
+    .slice(0, 4);
+  if (cats && activeCats.length >= 2) {
+    cats.innerHTML = activeCats.map(c => `<a class="ctile" href="catalogo.html?cat=${c.id}"><div class="cimg" style="background:${CAT_TINT[c.id] || '#E9EFEC'}"><img src="img/cat-${c.id}.jpg" alt="" data-e="${CAT_EMOJI[c.id] || '📦'}" loading="lazy" onerror="phFix(this)"></div><div class="cname"><b>${c.name}</b><span>${PRODUCTS.filter(p => p.cat === c.id).length}</span></div></a>`).join('');
+  } else if (catsSec) {
+    catsSec.hidden = true;
+  }
 
   const packList = PRODUCTS.filter(p => p.pack).slice(0, 3);
   const packsSec = $('#packs-sec'), homePacks = $('#home-packs');
@@ -324,19 +378,6 @@ if (pg === 'catalogo') {
   draw();
 }
 
-
-// Muestras visuales de color para botones y packs
-const COLOR_HEX = {
-  verde: '#2E7D4F', 'verde pino': '#1F5543', rojo: '#C9342B', azul: '#2563EB',
-  negro: '#1C1E22', 'negro mate': '#23262B', blanco: '#F8F9FA', amarillo: '#EAB308',
-  hueso: '#EDE6D6', terracota: '#C46A47', rosa: '#EC4899', morado: '#7C3AED',
-  naranja: '#EA580C', gris: '#6B7280', dorado: '#C89B3C', plateado: '#9CA3AF', marron: '#7C4A2D'
-};
-const swDot = c => {
-  const k = String(c || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const hex = COLOR_HEX[k];
-  return hex ? `<i class="sw-dot${k === 'blanco' || k === 'hueso' ? ' light' : ''}" style="background:${hex}" aria-hidden="true"></i>` : '';
-};
 
 // Descripciones comerciales por producto (independientes del bloque AUTO-PRODUCTS para que no se borren al sincronizar)
 const PROD_DESC = {
@@ -486,7 +527,7 @@ if (pg === 'producto') {
       : '';
 
     root.innerHTML = `<div class="pgrid"><div class="pmedia">${gallery}${prodExtra(p, esGen)}</div><div class="pinfo">
-      ${crumb}
+      <div class="crumb-row">${crumb}<button type="button" class="share-btn" id="share-btn" aria-label="Compartir enlace"><svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M16 6l-4-4-4 4M12 2v13"/></svg><span>Compartir</span></button></div>
       <h1>${esc(p.name)}</h1>
       ${tagGen}
       <div class="pprice" id="pp"></div>
@@ -494,7 +535,8 @@ if (pg === 'producto') {
       ${p.pack ? packConfig(p, packColors) : regularSelectors}
       <div class="opt"><label>Cantidad</label><div class="qty"><button type="button" id="qm" aria-label="Menos">−</button><span id="qv">1</span><button type="button" id="qp" aria-label="Más">+</button></div></div>
       ${zonaImgs}
-      <div class="opt"><label for="notes">${notesLabel}</label><textarea id="notes" rows="3" placeholder="${p.pack ? 'Ej.: si quieres combinar colores en piezas repetidas o añadir algún nombre' : 'Ej.: con mi nombre, si es para regalo o cualquier detalle'}"></textarea></div>
+      <div class="opt"><label for="notes">${notesLabel}</label><textarea id="notes" rows="3" placeholder="${p.pack ? 'Ej.: si quieres combinar colores en piezas repetidas o añadir algún nombre' : 'Ej.: con mi nombre o cualquier detalle'}"></textarea></div>
+      <label class="gift-chk"><input type="checkbox" id="gift-opt"><span><b>🎁 Es para regalo</b><small>Te lo preparamos con cuidado extra (sin coste).</small></span></label>
       <button class="btn big accent" id="add"></button>
       <ul class="assure"><li>No se cobra nada ahora: te enviamos el enlace de pago tras revisar tu reserva</li><li>📍 Recogida en punto de entrega · <b>envío gratis</b></li>${esGen ? '<li>Te enviamos un boceto antes de fabricar</li>' : '<li>Puedes personalizarlo con tus notas</li>'}</ul>
       <div style="margin-top:22px"><details><summary>Material y acabado</summary><p>Impreso en 3D bajo demanda en PLA+. Si necesitas un material más resistente (PETG) o un color especial, indícalo en las notas.</p></details>
@@ -596,12 +638,24 @@ if (pg === 'producto') {
         }
         upd();
       }
+      if (e.target.closest('#share-btn')) {
+        const shareData = { title: `${p.name} · ${SITE.name}`, text: shortLead || p.name, url: location.href };
+        if (navigator.share) {
+          navigator.share(shareData).catch(() => {});
+        } else if (navigator.clipboard) {
+          navigator.clipboard.writeText(location.href).then(() => toast('Enlace copiado')).catch(() => toast('Copia el enlace desde la barra'));
+        }
+        return;
+      }
       if (e.target.id === 'qm' && qty > 1) { qty--; upd(); } if (e.target.id === 'qp') { qty++; upd(); }
       if (e.target.id === 'add' || e.target.id === 'add2') {
         const chosenColor = p.pack
           ? p.pack.items.map((x, i) => `${x.cantidad > 1 ? x.cantidad + '× ' : ''}${x.prod.name}: ${packColors[i]}`).join(' · ')
           : color;
-        addItem({ id: p.id, name: p.name, color: chosenColor, size: size.label, notes: $('#notes')?.value.trim() || '', qty, price: Math.round((p.price + size.delta) * 100) / 100, files: esGen ? genFiles.map(f => f.name) : [] });
+        const rawNotes = $('#notes')?.value.trim() || '';
+        const isGift = $('#gift-opt')?.checked;
+        const finalNotes = isGift ? (rawNotes ? `[Para regalo] ${rawNotes}` : '[Para regalo]') : rawNotes;
+        addItem({ id: p.id, name: p.name, color: chosenColor, size: size.label, notes: finalNotes, qty, price: Math.round((p.price + size.delta) * 100) / 100, files: esGen ? genFiles.map(f => f.name) : [] });
         toast(`${p.name} añadido`, ['carrito.html', 'Ver cesta']);
       }
     };
