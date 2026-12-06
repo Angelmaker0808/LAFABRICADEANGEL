@@ -5,6 +5,7 @@
 // 1) GALERÍA de trabajos reales. Sube las fotos a la carpeta img/ con estos nombres
 //    (o cambia las rutas). Las fotos que no existan no se muestran.
 //    Para añadir más, copia una línea y cambia img / titulo / texto.
+// AUTO-TRABAJOS-START
 const TRABAJOS_A_MEDIDA = [
   { img: 'img/a-medida-1.jpg', titulo: 'Título del trabajo 1', texto: 'Una frase sobre este encargo.' },
   { img: 'img/a-medida-2.jpg', titulo: 'Título del trabajo 2', texto: '' },
@@ -13,9 +14,11 @@ const TRABAJOS_A_MEDIDA = [
   { img: 'img/a-medida-5.jpg', titulo: 'Título del trabajo 5', texto: '' },
   { img: 'img/a-medida-6.jpg', titulo: 'Título del trabajo 6', texto: '' }
 ];
+// AUTO-TRABAJOS-END
 
 // 2) BLOG / CASOS DE ÉXITO. Cada caso es un bloque { ... }. Los campos vacíos ('')
 //    se muestran como "Pendiente de completar" hasta que los rellenes.
+// AUTO-CASOS-START
 const CASOS_EXITO = [
   {
     id: 'virgen-medalla',
@@ -36,3 +39,4 @@ const CASOS_EXITO = [
     ]
   }
 ];
+// AUTO-CASOS-END

@@ -728,7 +728,14 @@ if (pg === 'generadores') {
 
 if (pg === 'guias') {
   const guidesEl = $('#guides');
-  if (guidesEl) guidesEl.innerHTML = GUIDES.map(g => `<article class="art" id="${g.id}"><small>${g.tag}</small><h2>${g.title}</h2><p class="muted">${g.intro}</p><ul>${g.points.map(x => `<li>${x}</li>`).join('')}</ul></article>`).join('');
+  if (guidesEl) guidesEl.innerHTML = GUIDES.map(g => {
+    const coverHtml = g.cover ? `<img src="${esc(g.cover)}" alt="${esc(g.title)}" loading="lazy" onerror="this.remove()" style="width:100%;max-height:280px;object-fit:cover;border-radius:10px;margin:0 0 14px">` : '';
+    const meta = g.date ? `${esc(g.tag)} · ${esc(g.date)}` : esc(g.tag);
+    const bodyHtml = Array.isArray(g.sections) && g.sections.length
+      ? g.sections.map(s => `${s.sub ? `<h3 style="margin:14px 0 6px;font-size:1.05rem">${esc(s.sub)}</h3>` : ''}<p>${esc(s.body || '')}</p>`).join('')
+      : `<ul>${(g.points || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    return `<article class="art" id="${esc(g.id)}">${coverHtml}<small>${meta}</small><h2>${esc(g.title)}</h2><p class="muted">${esc(g.intro)}</p>${bodyHtml}</article>`;
+  }).join('');
 }
 
 if (pg === 'personalizado') {
