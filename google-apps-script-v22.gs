@@ -3809,7 +3809,13 @@ function apiSendTemplateEmail_(p) {
 function getAdminAppHtml_(brandName) {
   let execUrl = '';
   try { execUrl = ScriptApp.getService().getUrl() || ''; } catch (e) {}
-  const safeBrand = escHtml(brandName || EMPRESA_DEFAULT.nombre);
+  let isConfigured = false;
+  try { isConfigured = isAdminPasswordSet_(); } catch (e) {}
+  const rawBrand = String(brandName || EMPRESA_DEFAULT.nombre);
+  const safeBrand = escHtml(rawBrand);
+  const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
+  const execUrlJson = safeJson(execUrl);
+  const initAuthJson = safeJson({ configured: !!isConfigured, brand: rawBrand });
   const tpl = [
 '<!DOCTYPE html>',
 '<html lang="es"><head><meta charset="utf-8">',
@@ -3991,6 +3997,20 @@ function getAdminAppHtml_(brandName) {
 
 '<script>',
 'const EXEC_URL = __EXEC_URL__;',
+'const INIT_AUTH = __INIT_AUTH__;',
+'window.addEventListener("error",function(ev){',
+'  const aw=document.getElementById("authWrap"),ae=document.getElementById("authErr"),as=document.getElementById("authSub");',
+'  if(aw&&!aw.classList.contains("hide")&&ae){',
+'    if(as)as.textContent="Error al iniciar la aplicación.";',
+'    ae.textContent="Error JS: "+(ev&&ev.message?ev.message:"desconocido");ae.style.display="block";',
+'  }',
+'});',
+'window.addEventListener("unhandledrejection",function(ev){',
+'  const aw=document.getElementById("authWrap"),ae=document.getElementById("authErr");',
+'  if(aw&&!aw.classList.contains("hide")&&ae&&ae.style.display!=="block"){',
+'    const r=ev&&ev.reason;ae.textContent=String(r&&r.message?r.message:(r||"Error inesperado"));ae.style.display="block";',
+'  }',
+'});',
 'let TOKEN = "";',
 'let IS_SETUP = false;',
 'let DB = null;',
@@ -4064,21 +4084,43 @@ function getAdminAppHtml_(brandName) {
 
 'function rpcFetch(body){',
 '  if(!EXEC_URL) return Promise.reject(new Error("Sin URL de aplicación web."));',
-'  return fetch(EXEC_URL,{method:"POST",redirect:"follow",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({_adminRpc:true},body))})',
+'  const hasAbort=typeof AbortController!=="undefined";',
+'  const ctrl=hasAbort?new AbortController():null;',
+'  const tm=setTimeout(()=>{if(ctrl)try{ctrl.abort();}catch(_){}},25000);',
+'  return fetch(EXEC_URL,{method:"POST",redirect:"follow",signal:ctrl?ctrl.signal:undefined,headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({_adminRpc:true},body))})',
 '    .then(r=>r.text()).then(txt=>{',
 '      let j; try{j=JSON.parse(txt);}catch(_){throw new Error("El servidor devolvió HTML en lugar de datos. Revisa en Apps Script → Implementar que «Quién tiene acceso» sea «Cualquier usuario» y publica una Nueva versión.");}',
 '      if(!j.ok)throw new Error(j.error||"Error");',
 '      return j.data;',
-'    });',
+'    }).catch(err=>{',
+'      if(err&&err.name==="AbortError") throw new Error("Tiempo de espera agotado al conectar con Google Apps Script. Recarga e inténtalo de nuevo.");',
+'      throw err;',
+'    }).finally(()=>clearTimeout(tm));',
 '}',
 'function rpc(fnName,args,fetchBody){',
 '  if(USE_FETCH || !(window.google && google.script && google.script.run)) return rpcFetch(fetchBody);',
 '  return new Promise((resolve,reject)=>{',
-'    google.script.run.withSuccessHandler(resolve).withFailureHandler(err=>{',
-'      const m=String(err&&err.message?err.message:err);',
-'      if(/PERMISSION_DENIED|almacenamiento/i.test(m) && EXEC_URL){USE_FETCH=true;rpcFetch(fetchBody).then(resolve,reject);}',
-'      else reject(new Error(m));',
-'    })[fnName].apply(null,args);',
+'    let settled=false;',
+'    const fallback=reason=>{',
+'      if(settled) return; settled=true; clearTimeout(tm);',
+'      if(EXEC_URL && fetchBody){USE_FETCH=true;rpcFetch(fetchBody).then(resolve,reject);}',
+'      else reject(new Error(reason));',
+'    };',
+'    const tm=setTimeout(()=>fallback("El servidor de Google tardó demasiado en responder. Recarga la página o revisa que no tengas varias cuentas de Google abiertas."),12000);',
+'    try{',
+'      const runner=google.script.run',
+'        .withSuccessHandler(res=>{if(settled)return;settled=true;clearTimeout(tm);resolve(res);})',
+'        .withFailureHandler(err=>{',
+'          if(settled) return;',
+'          const m=String(err&&err.message?err.message:err);',
+'          if(/PERMISSION_DENIED|almacenamiento|403|401|failed|script/i.test(m) && EXEC_URL && fetchBody){fallback(m);}',
+'          else{settled=true;clearTimeout(tm);reject(new Error(m));}',
+'        });',
+'      if(typeof runner[fnName]!=="function"){fallback("Función no disponible: "+fnName);return;}',
+'      runner[fnName](...(args||[]));',
+'    }catch(ex){',
+'      fallback(String(ex&&ex.message?ex.message:ex));',
+'    }',
 '  });',
 '}',
 'function api(action,payload){',
@@ -4097,21 +4139,31 @@ function getAdminAppHtml_(brandName) {
 '  if(msg){err.textContent=msg;err.style.display="block";}else{err.style.display="none";}',
 '}',
 
-'function initAuth(){',
+'function applyAuthState(st){',
+'  if(st&&st.brand){document.getElementById("authBrand").textContent=st.brand;document.getElementById("sideBrand").textContent=st.brand;}',
+'  IS_SETUP=!(st&&st.configured);',
+'  document.getElementById("authForm").classList.remove("hide");',
+'  if(IS_SETUP){',
+'    document.getElementById("authSub").textContent="Primera vez: crea tu contraseña de administrador.";',
+'    document.getElementById("authLbl").textContent="Nueva contraseña";',
+'    document.getElementById("authConfirmWrap").classList.remove("hide");',
+'    document.getElementById("authBtn").textContent="Guardar clave y entrar";',
+'  }else{',
+'    document.getElementById("authSub").textContent="Inicia sesión para gestionar pedidos, catálogo, stock y finanzas.";',
+'    document.getElementById("authLbl").textContent="Contraseña";',
+'    document.getElementById("authConfirmWrap").classList.add("hide");',
+'    document.getElementById("authBtn").textContent="Entrar";',
+'  }',
+'}',
+
+'function initAuth(forceRemote){',
+'  if(!forceRemote && INIT_AUTH && typeof INIT_AUTH.configured==="boolean"){',
+'    applyAuthState(INIT_AUTH);',
+'    return;',
+'  }',
 '  rpc("adminAuthStatus",[],{action:"authStatus"}).then(st=>{',
-'    if(st.brand){document.getElementById("authBrand").textContent=st.brand;document.getElementById("sideBrand").textContent=st.brand;}',
-'    IS_SETUP=!st.configured;',
-'    document.getElementById("authForm").classList.remove("hide");',
-'    if(IS_SETUP){',
-'      document.getElementById("authSub").textContent="Primera vez: crea tu contraseña de administrador.";',
-'      document.getElementById("authLbl").textContent="Nueva contraseña";',
-'      document.getElementById("authConfirmWrap").classList.remove("hide");',
-'      document.getElementById("authBtn").textContent="Guardar clave y entrar";',
-'    }else{',
-'      document.getElementById("authSub").textContent="Inicia sesión para gestionar pedidos, catálogo, stock y finanzas.";',
-'      document.getElementById("authConfirmWrap").classList.add("hide");',
-'      document.getElementById("authBtn").textContent="Entrar";',
-'    }',
+'    if(INIT_AUTH&&st&&typeof st.configured==="boolean"){INIT_AUTH.configured=st.configured;if(st.brand)INIT_AUTH.brand=st.brand;}',
+'    applyAuthState(st);',
 '  }).catch(e=>{',
 '    document.getElementById("authSub").textContent="No se pudo conectar con el servidor.";',
 '    showAuth(e.message);',
@@ -4127,7 +4179,8 @@ function getAdminAppHtml_(brandName) {
 '  const btn=document.getElementById("authBtn"); btn.disabled=true;',
 '  const p=IS_SETUP?rpc("adminSetupPassword",[p1],{action:"setup",pass:p1}):rpc("adminLogin",[p1],{action:"login",pass:p1});',
 '  p.then(res=>{',
-'    TOKEN=res.token; document.getElementById("authPass").value=""; document.getElementById("authPass2").value="";',
+'    TOKEN=res.token; IS_SETUP=false; if(INIT_AUTH) INIT_AUTH.configured=true;',
+'    document.getElementById("authPass").value=""; document.getElementById("authPass2").value="";',
 '    document.getElementById("authWrap").classList.add("hide");',
 '    document.getElementById("appWrap").classList.remove("hide");',
 '    document.getElementById("mobNav").classList.remove("hide");',
@@ -5121,6 +5174,7 @@ function getAdminAppHtml_(brandName) {
   ].join('\n');
 
   return tpl
-    .replace(/__BRAND__/g, safeBrand)
-    .replace('__EXEC_URL__', JSON.stringify(execUrl));
+    .replace(/__BRAND__/g, () => safeBrand)
+    .replace('__EXEC_URL__', () => execUrlJson)
+    .replace('__INIT_AUTH__', () => initAuthJson);
 }
