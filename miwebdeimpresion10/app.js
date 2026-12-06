@@ -81,13 +81,16 @@ const PRODUCTS = [
   P('cuenco-de-arbol', 'Cuenco de Arbol', 3.92, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"100x100x180"}] }),
   P('Bandejas-de-Arbol-Apilables', 'Bandejas de Arbol Apilables', 0.73, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"140X105X21"}] }),
   P('Cuenco-de-Papa-Noel', 'Cuenco de Papa Noel', 3.45, '📦', 'navidad', { colors: ["único"], sizes: [{label:"S",delta:0,dims:"65X65X100"}] }),
-  P('Lazo-Navideño', 'Lazo Navideño', 0.8, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"75X63X27"}] }),
+  P('Lazo-Navideño', 'Lazo Navideño', 1.59, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"75X63X27"}] }),
   P('Silueta-de-Reno', 'Silueta de Reno', 0.54, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"130x65x35"}] }),
   P('Gorro-Personalizado', 'Gorro Personalizado', 1.04, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"70x60x6"}] }),
   P('Aro-para-Servilleta', 'Aro para Servilleta', 0.68, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"60X55X50"}] }),
   P('cuenco-de-caramelo', 'Cuenco de Caramelo', 2.75, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"180X80X70"}] }),
   P('grinch-noel', 'Grinch Noel', 5.03, '📦', 'navidad', { colors: ["único"], sizes: [{label:"S",delta:0,dims:"73X65X250"}] }),
-  P('cuenco-de-gorro', 'Cuenco de Gorro', 0.16, '📦', 'navidad', { colors: ["unico"], sizes: [{label:"Único",delta:0,dims:""}] })
+  P('cuenco-de-gorro', 'Cuenco de Gorro', 0.16, '📦', 'navidad', { colors: ["unico"], sizes: [{label:"Único",delta:0,dims:""}] }),
+  P('bola-de-minie-mouse', 'Bola de Minie Mouse', 0.86, '📦', 'navidad', { colors: ["verde", "rojo", "azul", "negro", "blanco", "amarillo"], sizes: [{label:"S",delta:0,dims:"12X14X1,5"}] }),
+  P('bola-de-jengibre-personalizable', 'Bola de jengibre personalizable', 1.2, '📦', 'navidad', { colors: ["unico"], sizes: [{label:"S",delta:0,dims:"125X98X6"}] }),
+  P('oso-de-peluche-de-navidad', 'Oso de Peluche de Navidad', 5.34, '📦', 'navidad', { colors: ["unico"], sizes: [{label:"S",delta:0,dims:"75X63X100"}] })
 ];
 // AUTO-PRODUCTS-END
 
