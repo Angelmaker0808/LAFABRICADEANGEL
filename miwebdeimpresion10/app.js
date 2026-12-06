@@ -114,14 +114,24 @@ PRODUCTS.forEach(p => (p.sizes || []).forEach(s => {
   const hechos = [];
   cfg.forEach(c => {
     if (!c || !c.id || !c.nombre) return;
-    const items = (c.productos || []).map(x => typeof x === 'string' ? { id: x, cantidad: 1 } : { id: x.id, cantidad: Math.max(1, +x.cantidad || 1) })
-      .map(x => ({ prod: PRODUCTS.find(p => p.id === x.id && !p.pack), cantidad: x.cantidad, id: x.id }))
-      .filter(x => { if (!x.prod) console.warn('[packs.js] El pack "' + c.nombre + '" incluye un producto que no existe:', x.id); return !!x.prod; });
+    const items = (c.productos || []).map(x => typeof x === 'string'
+      ? { id: x, cantidad: 1, talla: '' }
+      : { id: x.id, cantidad: Math.max(1, +x.cantidad || 1), talla: x.talla ? String(x.talla).trim() : '' })
+      .map(x => {
+        const prod = PRODUCTS.find(p => p.id === x.id && !p.pack);
+        if (!prod) { console.warn('[packs.js] El pack "' + c.nombre + '" incluye un producto que no existe:', x.id); return null; }
+        const sizes = (prod.sizes && prod.sizes.length) ? prod.sizes : [{ label: 'Único', delta: 0, dims: '' }];
+        const sizeObj = (x.talla && sizes.find(s => String(s.label).toLowerCase() === x.talla.toLowerCase())) || sizes[0];
+        const unitPrice = Math.round((prod.price + (+sizeObj.delta || 0)) * 100) / 100;
+        const colors = (prod.colors && prod.colors.length) ? prod.colors : ['Único'];
+        return { prod, cantidad: x.cantidad, id: x.id, sizeLabel: sizeObj.label, dims: sizeObj.dims || '', unitPrice, colors };
+      })
+      .filter(Boolean);
     if (!items.length) return;
     const descuento = Math.min(90, Math.max(0, +c.descuento || 0));
-    const base = Math.round(items.reduce((t, x) => t + x.prod.price * x.cantidad, 0) * 100) / 100;
+    const base = Math.round(items.reduce((t, x) => t + x.unitPrice * x.cantidad, 0) * 100) / 100;
     const price = Math.round(base * (1 - descuento / 100) * 100) / 100;
-    hechos.push({ id: c.id, name: c.nombre, price, emoji: '🎁', cat: 'packs', colors: ['Indícalo en las notas'],
+    hechos.push({ id: c.id, name: c.nombre, price, emoji: '🎁', cat: 'packs', colors: ['Según piezas'],
       sizes: [{ label: 'Pack', delta: 0, dims: '' }], desc: c.descripcion || '',
       pack: { descuento, base, ahorro: Math.round((base - price) * 100) / 100, items } });
   });
@@ -241,7 +251,7 @@ function initCustom(slot) {
 
 if (pg === 'home') {
   const heroArt = $('#hero-art');
-  if (heroArt) heroArt.innerHTML = '<svg viewBox="0 0 300 360" preserveAspectRatio="xMaxYMid meet">' + Array.from({ length: 36 }, (_, i) => { const w = 60 + 70 * Math.abs(Math.sin(i / 5.2)) + (i > 28 ? (i - 28) * 8 : 0); return `<rect x="${150 - w}" y="${330 - i * 9}" width="${w * 2}" height="8" rx="3" fill="hsl(${255 - i * 6} 75% ${70 + i * .4}%)"/>`; }).join('') + '</svg>';
+  if (heroArt) heroArt.innerHTML = '<svg viewBox="0 0 300 360" preserveAspectRatio="xMaxYMid meet">' + Array.from({ length: 36 }, (_, i) => { const w = 60 + 70 * Math.abs(Math.sin(i / 5.2)) + (i > 28 ? (i - 28) * 8 : 0); return `<rect x="${150 - w}" y="${330 - i * 9}" width="${w * 2}" height="8" rx="3" fill="hsl(${214 - i * 0.5} 72% ${58 + i * .65}%)"/>`; }).join('') + '</svg>';
   
   const feat = $('#feat');
   if (feat) feat.innerHTML = HERO.map(byId).filter(Boolean).map(card).join('');
@@ -252,10 +262,17 @@ if (pg === 'home') {
   const xmas = $('#xmas-cards');
   if (xmas) xmas.innerHTML = xmasList.map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('');
   
-  $$('[data-promo]').forEach(el => { const id = el.dataset.promo, m = PROMOS[id]; if(m) el.innerHTML = `<a class="promo" data-tone="${m.tone}" href="generadores.html?id=${id}"><div class="pm-img"><img src="img/promo-${id}.jpg" alt="" data-e="${m.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="pm-txt"><b>${m.title}</b><span>${m.text}</span></div><span class="pm-go" aria-hidden="true">→</span></a>`; });
+  $$('[data-promo]').forEach(el => { const id = el.dataset.promo, m = PROMOS[id]; if(m) el.innerHTML = `<a class="promo" data-tone="${m.tone}" href="generadores.html?id=${id}"><div class="pm-img"><img src="img/promo-${id}.jpg" alt="" data-e="${m.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="pm-txt"><em class="pm-kicker">Generador 3D</em><b>${m.title}</b><span>${m.text}</span></div><span class="pm-go" aria-hidden="true">→</span></a>`; });
   
   const cats = $('#cats');
-  if (cats) cats.innerHTML = HOME_CATS.map(catOf).map(c => `<a class="ctile" href="catalogo.html?cat=${c.id}"><div class="cimg" style="background:${CAT_TINT[c.id]}"><img src="img/cat-${c.id}.jpg" alt="" data-e="${CAT_EMOJI[c.id]}" loading="lazy" onerror="phFix(this)"></div><div class="cname"><b>${c.name}</b><span>${PRODUCTS.filter(p => p.cat === c.id).length}</span></div></a>`).join('');
+  if (cats) cats.innerHTML = HOME_CATS.map(catOf).filter(Boolean).map(c => `<a class="ctile" href="catalogo.html?cat=${c.id}"><div class="cimg" style="background:${CAT_TINT[c.id] || '#ECEEF2'}"><img src="img/cat-${c.id}.jpg" alt="" data-e="${CAT_EMOJI[c.id] || '📦'}" loading="lazy" onerror="phFix(this)"></div><div class="cname"><b>${c.name}</b><span>${PRODUCTS.filter(p => p.cat === c.id).length}</span></div></a>`).join('');
+
+  const packList = PRODUCTS.filter(p => p.pack).slice(0, 3);
+  const packsSec = $('#packs-sec'), homePacks = $('#home-packs');
+  if (packsSec && homePacks && packList.length) {
+    homePacks.innerHTML = packList.map(card).join('');
+    packsSec.hidden = false;
+  }
   
   const guides = $('#home-guides');
   if (guides) guides.innerHTML = GUIDES.slice(0, 3).map(g => `<article class="gcard"><small>${g.tag}</small><h3>${g.title}</h3><p>${g.intro}</p><a href="guias.html#${g.id}">Leer guía</a></article>`).join('');
@@ -308,19 +325,111 @@ if (pg === 'catalogo') {
 }
 
 
-// Listado automático de los productos que componen un pack (con enlace a cada uno)
-const packBox = p => {
+// Muestras visuales de color para botones y packs
+const COLOR_HEX = {
+  verde: '#2E7D4F', 'verde pino': '#1F5543', rojo: '#C9342B', azul: '#2563EB',
+  negro: '#1C1E22', 'negro mate': '#23262B', blanco: '#F8F9FA', amarillo: '#EAB308',
+  hueso: '#EDE6D6', terracota: '#C46A47', rosa: '#EC4899', morado: '#7C3AED',
+  naranja: '#EA580C', gris: '#6B7280', dorado: '#C89B3C', plateado: '#9CA3AF', marron: '#7C4A2D'
+};
+const swDot = c => {
+  const k = String(c || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const hex = COLOR_HEX[k];
+  return hex ? `<i class="sw-dot${k === 'blanco' || k === 'hueso' ? ' light' : ''}" style="background:${hex}" aria-hidden="true"></i>` : '';
+};
+
+// Descripciones comerciales por producto (independientes del bloque AUTO-PRODUCTS para que no se borren al sincronizar)
+const PROD_DESC = {
+  'Jersey-Personalizable': { d: 'Adorno navideño con forma de jersey listo para personalizar con un nombre o fecha. Queda genial colgado en el árbol, atado a un regalo o como detalle para cada invitado.', ideal: 'Árbol, regalos y cenas' },
+  'Miniatura-Grinch': { d: 'Figura decorativa del Grinch con gran nivel de detalle, perfecta para dar un toque divertido y diferente a tu estantería, escritorio o mesa navideña.', ideal: 'Regalo original y estantería' },
+  'Llavero-Navideño-Personalizado': { d: 'Un detalle ligero, resistente y personalizable para llevar siempre encima o repartir en amigo invisible, colegio o empresa.', ideal: 'Amigo invisible y detalles' },
+  'Arbol-de-Navidad': { d: 'Árbol decorativo de sobremesa con líneas limpias que viste cualquier rincón sin ocupar espacio. Combina varios colores para crear un pequeño conjunto.', ideal: 'Centro de mesa y escritorio' },
+  'Reno-Minimalista': { d: 'Silueta de reno de estilo nórdico y moderno. Aporta ambiente navideño elegante en salones, recibidores o muebles bajos.', ideal: 'Decoración minimalista' },
+  'Bola-de-Snoopy': { d: 'Adorno colgante de Snoopy ligero y duradero, pensado para aguantar muchas Navidades sin romperse como el cristal. Disponible en dos tamaños.', ideal: 'Árbol y fans de Snoopy' },
+  'Casa-Navideña-Kit': { d: 'Kit decorativo de casita navideña ideal para montar y colocar como protagonista en tu estantería o mesa. Un plan creativo estupendo para regalar.', ideal: 'Regalo creativo y decoración' },
+  'Bola-de-Stich': { d: 'Bola plana de Stitch ligera, irrompible y súper resultona en el árbol. Disponible en tamaño estándar y grande, en el color que prefieras.', ideal: 'Árbol, peques y fans de Stitch' },
+  'cuenco-de-arbol': { d: 'Cuenco decorativo con forma de árbol, ideal para bombones, caramelos, frutos secos o como vaciabolsillos con espíritu navideño.', ideal: 'Mesa dulce y recibidor' },
+  'Bandejas-de-Arbol-Apilables': { d: 'Bandeja con forma de árbol pensada para apilar varias y servir aperitivos o dulces en la mesa con un toque original y ordenado.', ideal: 'Mesas navideñas y dulces' },
+  'Cuenco-de-Papa-Noel': { d: 'Uno de los favoritos del taller: simpático cuenco de Papá Noel perfecto para caramelos, llaves o pequeños detalles en el salón o la entrada.', ideal: 'Regalo estrella y dulces' },
+  'Lazo-Navideño': { d: 'Lazo con volumen para el árbol, coronas de puerta o para dar un acabado reutilizable y especial a tus paquetes de regalo.', ideal: 'Árbol, puertas y envoltorios' },
+  'Silueta-de-Reno': { d: 'Figura estilizada de reno pensada para decorar baldas, chimeneas o mesas. Ligera, estable y fácil de combinar en cualquier color.', ideal: 'Salón, baldas y recibidor' },
+  'Gorro-Personalizado': { d: 'Adorno de gorro navideño personalizable con el nombre que elijas. Muy popular para marcar el sitio de cada persona en la cena de Navidad.', ideal: 'Árbol y marcasitios' },
+  'Aro-para-Servilleta': { d: 'Servilletero temático que transforma la presentación de la mesa en segundos. Elige un solo color elegante o combina varios para cada comensal.', ideal: 'Cenas y comidas en familia' },
+  'cuenco-de-caramelo': { d: 'Cuenco alargado con diseño festivo para presentar turrones, polvorones, bombones o pequeños adornos en el centro de la mesa.', ideal: 'Centro de mesa y sobremesa' },
+  'grinch-noel': { d: 'Figura de gran altura (25 cm) del Grinch vestido de Papá Noel. Una pieza protagonista con presencia real que roba todas las miradas.', ideal: 'Pieza protagonista y regalo' },
+  'cuenco-de-gorro': { d: 'Mini cuenco con forma de gorro navideño, perfecto para pequeños detalles, anillos o acompañar una caja de regalo.', ideal: 'Pequeños detalles y anillos' },
+  'bola-de-minie-mouse': { d: 'Adorno de Minnie Mouse ligero e irrompible, ideal para darle un toque Disney al árbol en tu color favorito.', ideal: 'Árbol y regalo infantil' },
+  'bola-de-jengibre-personalizable': { d: 'Adorno de galleta de jengibre listo para llevar tu nombre. Un clásico entrañable que se convierte en recuerdo de cada Navidad.', ideal: 'Árbol y regalo familiar' },
+  'oso-de-peluche-de-navidad': { d: 'Figura decorativa de osito navideño con acabado cuidado y tacto agradable. Un regalo tierno y duradero para cualquier edad.', ideal: 'Regalo especial y dormitorio' }
+};
+
+// Configurador unificado de pack: muestra cada pieza, talla fija, enlace y selector de color inline (sin duplicar listas)
+const packConfig = (p, packColors) => {
   const k = p.pack;
-  const filas = k.items.map(x => {
-    const t = x.prod, dm = (t.sizes && t.sizes[0] && t.sizes[0].dims) ? t.sizes[0].dims.replace(/x/gi, ' × ') + ' mm' : '';
-    const cols = (t.colors || []).filter(c => c).join(', ');
-    return `<li class="pk-row"><a class="pk-img" href="producto.html?id=${t.id}" style="--tint:${CAT_TINT[t.cat] || '#eee'}">${pic(t)}</a>
-      <div class="pk-info"><a class="pk-name" href="producto.html?id=${t.id}">${x.cantidad > 1 ? x.cantidad + ' × ' : ''}${esc(t.name)}</a>
-      <small>${[dm, cols ? 'Colores: ' + esc(cols) : ''].filter(Boolean).join(' · ')}</small>
-      <a class="pk-link" href="producto.html?id=${t.id}">Comprar por separado · ${eur(t.price)}${x.cantidad > 1 ? ' c/u' : ''} →</a></div></li>`;
+  const filas = k.items.map((x, idx) => {
+    const t = x.prod;
+    const tallaTxt = x.sizeLabel && x.sizeLabel.toLowerCase() !== 'único' ? `Talla ${x.sizeLabel}` : '';
+    const dm = x.dims ? x.dims.replace(/x/gi, ' × ') + ' mm' : '';
+    const multi = x.colors.length > 1;
+    const sel = packColors[idx] || x.colors[0] || 'Único';
+    return `<li class="pk-cfg-row">
+      <a class="pk-img" href="producto.html?id=${t.id}" style="--tint:${CAT_TINT[t.cat] || '#eee'}">${pic(t)}</a>
+      <div class="pk-cfg-main">
+        <div class="pk-cfg-top">
+          <a class="pk-name" href="producto.html?id=${t.id}">${x.cantidad > 1 ? `<span>${x.cantidad} ×</span> ` : ''}${esc(t.name)}</a>
+          <a class="pk-mini-link" href="producto.html?id=${t.id}">Ver ficha ↗</a>
+        </div>
+        <small class="pk-meta">${[tallaTxt, dm, `${eur(x.unitPrice)}${x.cantidad > 1 ? ' c/u' : ''}`].filter(Boolean).join(' · ')}</small>
+        ${multi
+          ? `<div class="pk-sw-wrap">
+              <span class="pk-chosen">Color: <b id="pk-lbl-${idx}">${esc(sel)}</b></span>
+              <div class="pk-sw-row" data-k="pcolor" data-pi="${idx}" role="group" aria-label="Color para ${esc(t.name)}">
+                ${x.colors.map((c, i) => {
+                  const dot = swDot(c);
+                  return `<button type="button" class="pill pk-sw-btn${dot ? ' has-dot' : ''}${i ? '' : ' on'}" data-v="${esc(c)}" title="${esc(c)}" aria-label="${esc(c)}">${dot || esc(c)}</button>`;
+                }).join('')}
+              </div>
+            </div>`
+          : `<span class="pk-chosen fixed">Color único (${esc(sel)})</span>`
+        }
+      </div>
+    </li>`;
   }).join('');
-  return `<div class="pack-box"><h2>Este pack incluye</h2><ul class="pk-list">${filas}</ul>
-    <p class="pk-save">${k.descuento > 0 ? `Por separado: <s>${eur(k.base)}</s> · <b>Ahorras ${eur(k.ahorro)} (${k.descuento}%)</b>` : `Total de los productos: ${eur(k.base)}`}</p></div>`;
+  return `<div class="pack-box pack-cfg">
+    <div class="pk-cfg-head"><h2>Qué incluye · elige tus colores</h2><span class="pk-talla-chip">Tallas fijas</span></div>
+    <ul class="pk-list">${filas}</ul>
+    <p class="pk-save">${k.descuento > 0 ? `Por separado: <s>${eur(k.base)}</s> · <b>Ahorras ${eur(k.ahorro)} (-${k.descuento}%)</b>` : `Total por separado: ${eur(k.base)}`}</p>
+  </div>`;
+};
+
+// Bloque descriptivo y de valor añadido bajo la foto en todas las fichas
+const prodExtra = (p, esGen) => {
+  const meta = PROD_DESC[p.id];
+  const copy = p.pack
+    ? (p.desc || `Pack de ${p.pack.items.reduce((s, x) => s + x.cantidad, 0)} piezas coordinadas con tallas ya ajustadas para ofrecerte un precio cerrado${p.pack.descuento > 0 ? ` y un ${p.pack.descuento} % de ahorro directo` : ''}.`)
+    : esGen
+      ? p.desc
+      : (p.desc || (meta && meta.d) || `Pieza decorativa ${p.name} impresa en 3D bajo demanda con acabado cuidado y pensada para durar. Personalízala con el color y las notas que quieras.`);
+  const ideal = p.pack
+    ? 'Regalo completo y ahorro'
+    : esGen
+      ? 'Regalo 100 % único'
+      : ((meta && meta.ideal) || 'Decoración y regalo');
+  return `<section class="prod-extra" aria-label="Descripción y detalles">
+    <span class="px-kicker">Descripción</span>
+    <p class="px-lead">${p.pack || esGen || !meta ? esc(copy) : copy}</p>
+    <dl class="px-specs">
+      <div><dt>Ideal para</dt><dd>${esc(ideal)}</dd></div>
+      <div><dt>Material</dt><dd>PLA+ ecológico de alta calidad</dd></div>
+      <div><dt>Fabricación</dt><dd>Impreso 1 a 1 bajo demanda</dd></div>
+      <div><dt>Cuidados</dt><dd>Paño suave · sin agua caliente ni sol directo</dd></div>
+    </dl>
+    <div class="px-trust">
+      <span>✓ Revisión manual</span>
+      <span>✓ Reserva sin pagar</span>
+      <span>✓ Recogida gratis</span>
+    </div>
+  </section>`;
 };
 
 if (pg === 'producto') {
@@ -333,11 +442,12 @@ if (pg === 'producto') {
   } else {
     document.title = `${p.name} · ${SITE.name}`;
     let color = p.colors[0], size = p.sizes[0], qty = 1;
+    const packColors = p.pack ? p.pack.items.map(x => x.colors[0] || 'Único') : [];
     let genFiles = [];
     const crumb = esGen
       ? `<nav class="crumb"><a href="generadores.html">Generadores</a> / <span>${esc(p.name)}</span></nav>`
       : `<nav class="crumb"><a href="catalogo.html">Catálogo</a> / <a href="catalogo.html?cat=${p.cat}">${catOf(p.cat).name}</a></nav>`;
-    const tagGen = esGen ? `<p class="gen-tag">Generador personalizado</p>` : '';
+    const tagGen = esGen ? `<p class="gen-tag">Generador personalizado</p>` : (p.pack && p.pack.descuento > 0 ? `<p class="gen-tag">Pack ahorro · -${p.pack.descuento}%</p>` : '');
     const gallery = esGen
       ? `<div class="gen-ficha-gal">
            <div class="gen-ficha-img"><img src="img/gen-${id}-1.jpg" alt="" data-e="${p.emoji}" loading="lazy" onerror="phFix(this)"></div>
@@ -351,35 +461,43 @@ if (pg === 'producto') {
          </div>`
       : '';
     const notesLabel = esGen ? 'Notas para el diseño' : 'Notas de personalización';
-    
-    root.innerHTML = `<div class="pgrid"><div>${gallery}</div><div class="pinfo">
+    const shortLead = p.pack
+      ? (p.desc || '')
+      : esGen
+        ? (p.desc || '')
+        : (p.desc || (PROD_DESC[p.id] ? PROD_DESC[p.id].d.split('. ')[0] + '.' : (p.cat ? catOf(p.cat).blurb : '')));
+
+    const regularSelectors = !p.pack
+      ? `${p.colors && p.colors.length > 1
+          ? `<div class="opt"><label>Color: <strong id="color-lbl" style="color:var(--ink);text-transform:capitalize">${esc(color)}</strong></label><div class="pills" data-k="color">${p.colors.map((x, i) => `<button type="button" class="pill pill-sw ${i ? '' : 'on'}" data-v="${esc(x)}">${swDot(x)}<span>${esc(x)}</span></button>`).join('')}</div></div>`
+          : `<div class="opt"><label>Color</label><p style="padding:4px 0;font-weight:600;text-transform:capitalize">${esc(p.colors && p.colors[0] || 'Único')}</p></div>`
+        }
+        <div class="opt" id="size-selector-container">
+          <label>Tamaño y medidas</label>
+          <div class="pills" data-k="size">
+            ${p.sizes.map((s, i) => `<button type="button" class="pill ${i ? '' : 'on'}" data-v="${i}">${esc(s.label)}</button>`).join('')}
+          </div>
+          <div class="size-box" id="size-details-box">
+            <strong>📐 Medidas y detalles</strong>
+            <span id="dims-v"></span>
+            <div id="size-extras"></div>
+          </div>
+        </div>`
+      : '';
+
+    root.innerHTML = `<div class="pgrid"><div class="pmedia">${gallery}${prodExtra(p, esGen)}</div><div class="pinfo">
       ${crumb}
       <h1>${esc(p.name)}</h1>
       ${tagGen}
       <div class="pprice" id="pp"></div>
-      <p class="lead">${esc(p.desc || (p.cat ? catOf(p.cat).blurb : ''))}</p>
-      ${p.pack ? packBox(p) : ''}
-      ${p.colors && p.colors.length > 1
-      ? `<div class="opt"><label>Color</label><div class="pills" data-k="color">${p.colors.map((x, i) => `<button class="pill ${i ? '' : 'on'}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`
-      : `<div class="opt"><label>Color</label><p style="padding:8px 0;font-weight:600">${esc(p.colors && p.colors[0] || 'Hueso')}</p></div>`
-      }
-      <div class="opt" id="size-selector-container">
-        <label>Tamaño y medidas</label>
-        <div class="pills" data-k="size">
-          ${p.sizes.map((s, i) => `<button class="pill ${i ? '' : 'on'}" data-v="${i}">${esc(s.label)}</button>`).join('')}
-        </div>
-        <div class="size-box" id="size-details-box">
-          <strong>📐 Medidas y detalles</strong>
-          <span id="dims-v"></span>
-          <div id="size-extras"></div>
-        </div>
-      </div>
-      <div class="opt"><label>Cantidad</label><div class="qty"><button id="qm" aria-label="Menos">−</button><span id="qv">1</span><button id="qp" aria-label="Más">+</button></div></div>
+      ${shortLead ? `<p class="lead">${esc(shortLead)}</p>` : ''}
+      ${p.pack ? packConfig(p, packColors) : regularSelectors}
+      <div class="opt"><label>Cantidad</label><div class="qty"><button type="button" id="qm" aria-label="Menos">−</button><span id="qv">1</span><button type="button" id="qp" aria-label="Más">+</button></div></div>
       ${zonaImgs}
-      <div class="opt"><label for="notes">${notesLabel}</label><textarea id="notes" rows="3" placeholder="Ej.: con mi nombre en la base"></textarea></div>
+      <div class="opt"><label for="notes">${notesLabel}</label><textarea id="notes" rows="3" placeholder="${p.pack ? 'Ej.: si quieres combinar colores en piezas repetidas o añadir algún nombre' : 'Ej.: con mi nombre, si es para regalo o cualquier detalle'}"></textarea></div>
       <button class="btn big accent" id="add"></button>
       <ul class="assure"><li>No se cobra nada ahora: te enviamos el enlace de pago tras revisar tu reserva</li><li>📍 Recogida en punto de entrega · <b>envío gratis</b></li>${esGen ? '<li>Te enviamos un boceto antes de fabricar</li>' : '<li>Puedes personalizarlo con tus notas</li>'}</ul>
-      <div style="margin-top:22px"><details><summary>Material y acabado</summary><p>Impreso en 3D bajo demanda. Si quieres un acabado o color especial, indícalo en las notas.</p></details>
+      <div style="margin-top:22px"><details><summary>Material y acabado</summary><p>Impreso en 3D bajo demanda en PLA+. Si necesitas un material más resistente (PETG) o un color especial, indícalo en las notas.</p></details>
       <details><summary>Fabricación y plazos</summary><p>Se fabrica después de tu reserva. Te indicamos el plazo estimado en el correo con el enlace de pago.</p></details>
       <details><summary>Envío</summary><p>La entrega se hace en punto de recogida y el <b>envío es gratis</b> en todos los pedidos. <a href="legal.html#envios" style="text-decoration:underline">Más información</a>.</p></details></div>
     </div></div>
@@ -389,11 +507,16 @@ if (pg === 'producto') {
       const dm = size.dims || p.dims || '';
       const dimsV = $('#dims-v');
       const extrasV = $('#size-extras');
-      if (dimsV) dimsV.textContent = p.pack ? 'Cada producto del pack tiene sus propias medidas (ver listado más abajo).' : (dm ? dm.replace(/x/gi, ' × ') + ' mm' : 'Medidas no indicadas: pregúntanos si las necesitas.');
+      if (dimsV) dimsV.textContent = dm ? dm.replace(/x/gi, ' × ') + ' mm' : 'Medidas no indicadas: pregúntanos si las necesitas.';
       if (extrasV) { extrasV.textContent = p.sizes.length > 1 ? `Precio para este tamaño: ${eur(p.price + size.delta)}` : ''; extrasV.hidden = p.sizes.length < 2; }
 
       const pr = p.price + size.delta; 
-      const pp = $('#pp'); if (pp) pp.textContent = eur(pr); 
+      const pp = $('#pp');
+      if (pp) {
+        pp.innerHTML = p.pack && p.pack.descuento > 0
+          ? `${eur(pr)} <s class="was">${eur(p.pack.base)}</s> <span class="pp-save">Ahorras ${eur(p.pack.ahorro)}</span>`
+          : eur(pr);
+      }
       const qv = $('#qv'); if (qv) qv.textContent = qty; 
       const add = $('#add'); if (add) add.textContent = `Añadir a la cesta · ${eur(pr * qty)}`; 
       const bp = $('#bp'); if (bp) bp.textContent = eur(pr * qty); 
@@ -457,10 +580,28 @@ if (pg === 'producto') {
       if (genThumbs) genThumbs.onclick = e => { const b = e.target.closest('button'); if (b) { genFiles.splice(+b.dataset.gi, 1); drawThumbs(); } };
     }
     root.onclick = e => {
-      const b = e.target.closest('.pill'); if (b) { const g = b.parentElement; $$('.pill', g).forEach(x => x.classList.toggle('on', x === b)); g.dataset.k === 'color' ? color = b.dataset.v : size = p.sizes[+b.dataset.v]; upd(); }
+      const b = e.target.closest('.pill');
+      if (b) {
+        const g = b.parentElement;
+        $$('.pill', g).forEach(x => x.classList.toggle('on', x === b));
+        if (g.dataset.k === 'pcolor') {
+          const pi = +g.dataset.pi;
+          packColors[pi] = b.dataset.v;
+          const lbl = $(`#pk-lbl-${pi}`); if (lbl) lbl.textContent = b.dataset.v;
+        } else if (g.dataset.k === 'color') {
+          color = b.dataset.v;
+          const lbl = $('#color-lbl'); if (lbl) lbl.textContent = color;
+        } else {
+          size = p.sizes[+b.dataset.v];
+        }
+        upd();
+      }
       if (e.target.id === 'qm' && qty > 1) { qty--; upd(); } if (e.target.id === 'qp') { qty++; upd(); }
       if (e.target.id === 'add' || e.target.id === 'add2') {
-        addItem({ id: p.id, name: p.name, color, size: size.label, notes: $('#notes')?.value.trim() || '', qty, price: Math.round((p.price + size.delta) * 100) / 100, files: esGen ? genFiles.map(f => f.name) : [] });
+        const chosenColor = p.pack
+          ? p.pack.items.map((x, i) => `${x.cantidad > 1 ? x.cantidad + '× ' : ''}${x.prod.name}: ${packColors[i]}`).join(' · ')
+          : color;
+        addItem({ id: p.id, name: p.name, color: chosenColor, size: size.label, notes: $('#notes')?.value.trim() || '', qty, price: Math.round((p.price + size.delta) * 100) / 100, files: esGen ? genFiles.map(f => f.name) : [] });
         toast(`${p.name} añadido`, ['carrito.html', 'Ver cesta']);
       }
     };
@@ -475,44 +616,60 @@ if (pg === 'generadores') {
   const u = new URLSearchParams(location.search);
   const id = GENERADORES[u.get('id')] ? u.get('id') : 'estatua';
   const g = GENERADORES[id];
-  const otros = Object.entries(GENERADORES).filter(([k]) => k !== id);
+  const todos = Object.entries(GENERADORES);
+  const otros = todos.filter(([k]) => k !== id);
   document.title = `${g.nombre} · Generadores · Estudio Terra`;
   const genEl = $('#gen');
-  if (genEl) genEl.innerHTML = `
-    <section class="gen-hero">
-      <div class="container">
-        <span class="eyebrow">Generador</span>
-        <h1>${esc(g.nombre)}</h1>
-        <p class="gen-sub">${esc(g.sub)}</p>
-        <div class="gen-hero-mark">${g.emoji}</div>
-      </div>
-    </section>
-    <section class="container gen-body">
-      <div class="gen-col">
-        <h2>Qué es</h2>
-        <p>${esc(g.desc)}</p>
-        <a class="btn big accent" href="producto.html?id=${id}">Usar este generador · desde ${eur(g.precioBase)}</a>
-        <h2>Cómo funciona</h2>
-        <ol class="gen-pasos">${g.pasos.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p)}</span></li>`).join('')}</ol>
-        <h2>Lo que necesitamos de ti</h2>
-        <ul class="gen-necesitas">${g.necesitas.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      </div>
-      <div class="gen-gallery">
-        <div class="gen-img" data-e="${g.emoji}"><img src="img/gen-${id}-1.jpg" alt="" loading="lazy" onerror="phFix(this)"></div>
-        <div class="gen-img" data-e="${g.emoji}"><img src="img/gen-${id}-2.jpg" alt="" loading="lazy" onerror="phFix(this)"></div>
-        <div class="gen-img" data-e="${g.emoji}"><img src="img/gen-${id}-3.jpg" alt="" loading="lazy" onerror="phFix(this)"></div>
-      </div>
-    </section>
-    <section class="container gen-extra">
-      <div><h2>Consejos y buenas prácticas</h2><ul class="gen-necesitas">${g.consejos.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
-      <div><h2>Guía rápida</h2><div class="gen-guias">${g.guias.map(x => `<div class="gen-guia"><b>${esc(x.t)}</b><p>${esc(x.p)}</p></div>`).join('')}</div></div>
-    </section>
-    <section class="container gen-otros">
-      <div class="sh"><h2>Otros generadores</h2><a class="link" href="catalogo.html">Ver catálogo</a></div>
-      <div class="gen-grid">
-        ${otros.map(([k, v]) => `<a class="gen-card" href="generadores.html?id=${k}"><div class="gen-card-img" data-e="${v.emoji}"><img src="img/promo-${k}.jpg" alt="" loading="lazy" onerror="phFix(this)"></div><div class="gen-card-body"><b>${esc(v.nombre)}</b><span>${esc(v.sub)}</span></div></a>`).join('')}
-      </div>
-    </section>`;
+  if (genEl) {
+    genEl.innerHTML = `
+      <section class="gen-hero">
+        <div class="container">
+          <span class="eyebrow">Generador 3D personalizado</span>
+          <h1>${esc(g.nombre)}</h1>
+          <p class="gen-sub">${esc(g.sub)}</p>
+          <div class="gen-hero-mark" aria-hidden="true">${g.emoji}</div>
+        </div>
+      </section>
+      <nav class="gen-tabs-wrap" aria-label="Elegir generador"><div class="container gen-tabs">
+        ${todos.map(([k, v]) => `<a class="gen-tab${k === id ? ' on' : ''}" href="generadores.html?id=${k}"><span>${v.emoji}</span>${esc(v.nombre)}</a>`).join('')}
+      </div></nav>
+      <section class="container gen-body">
+        <div class="gen-gallery">
+          <div class="gen-img"><img src="img/gen-${id}-1.jpg" alt="${esc(g.nombre)} ejemplo 1" data-e="${g.emoji}" loading="lazy" onerror="phFix(this)"></div>
+          <div class="gen-img"><img src="img/gen-${id}-2.jpg" alt="${esc(g.nombre)} ejemplo 2" data-e="${g.emoji}" loading="lazy" onerror="phFix(this)"></div>
+          <div class="gen-img"><img src="img/gen-${id}-3.jpg" alt="${esc(g.nombre)} ejemplo 3" data-e="${g.emoji}" loading="lazy" onerror="phFix(this)"></div>
+        </div>
+        <div class="gen-col">
+          <h2>Qué es</h2>
+          <p>${esc(g.desc)}</p>
+          <a class="btn big accent" href="producto.html?id=${id}">Usar este generador · desde ${eur(g.precioBase)}</a>
+          <h2>Cómo funciona</h2>
+          <ol class="gen-pasos">${g.pasos.map((p, i) => `<li><b>${i + 1}</b><span>${esc(p)}</span></li>`).join('')}</ol>
+          <h2>Lo que necesitamos de ti</h2>
+          <ul class="gen-necesitas">${g.necesitas.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>
+      </section>
+      <section class="container gen-extra">
+        <div><h2>Consejos y buenas prácticas</h2><ul class="gen-necesitas">${g.consejos.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>
+        <div><h2>Guía rápida</h2><div class="gen-guias">${g.guias.map(x => `<div class="gen-guia"><b>${esc(x.t)}</b><p>${esc(x.p)}</p></div>`).join('')}</div></div>
+      </section>
+      <section class="container gen-otros">
+        <div class="sh"><h2>Otros generadores</h2><a class="link" href="catalogo.html">Ver catálogo</a></div>
+        <div class="gen-grid">
+          ${otros.map(([k, v]) => `<a class="gen-card" href="generadores.html?id=${k}"><div class="gen-card-img"><img src="img/promo-${k}.jpg" alt="${esc(v.nombre)}" data-e="${v.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="gen-card-body"><b>${esc(v.nombre)}</b><span>${esc(v.sub)}</span></div></a>`).join('')}
+        </div>
+      </section>`;
+    $$('.gen-img img', genEl).forEach(im => {
+      im.onclick = () => {
+        const lb = document.createElement('div');
+        lb.className = 'lb';
+        lb.innerHTML = `<button class="lb-x" aria-label="Cerrar">✕</button><img src="${im.src}" alt="">`;
+        lb.onclick = e => { if (e.target.tagName !== 'IMG') { lb.remove(); document.body.style.overflow = ''; } };
+        document.body.appendChild(lb);
+        document.body.style.overflow = 'hidden';
+      };
+    });
+  }
 }
 
 if (pg === 'guias') {
