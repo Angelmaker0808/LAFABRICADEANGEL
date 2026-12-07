@@ -49,6 +49,7 @@ const CASOS_SHEET = 'CasosExito';
 const GALERIA_SHEET = 'GaleriaMedida';
 const PLANTILLAS_SHEET = 'PlantillasCorreo';
 const MERMAS_SHEET = 'Mermas';
+const INVENTARIO_SHEET = 'InventariosStock';
 const DASH_SHEET = 'Dashboard';
 const MAX = 5000;
 
@@ -80,6 +81,7 @@ const TAB_COLORS = {
   [PACKS_SHEET]: '#A855F7',
   [STOCK_SHEET]: '#D97706',
   [MERMAS_SHEET]: '#EA580C',
+  [INVENTARIO_SHEET]: '#F97316',
   [GASTOS_SHEET]: '#CA8A04',
   [FINANZAS_SHEET]: '#EAB308',
   [INICIO_SHEET]: '#64748B',
@@ -619,10 +621,10 @@ function panelTestGH() { return testGitHub_(true); }
 // ============================================================================
 // ESTADÍSTICAS RÁPIDAS
 // ============================================================================
-function getQuickStats() {
+function getQuickStats(finanzasPrecalc) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const cfg = getConfigParams();
-  let pendientes = 0, enFab = 0, totalMes = 0, gastosMes = 0, prodsActivos = 0, stockBajo = 0;
+  let pendientes = 0, enFab = 0, prodsActivos = 0, stockBajo = 0;
   const now = new Date();
   const ym = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
 
@@ -632,22 +634,6 @@ function getQuickStats() {
       const est = str(r[COL_PEDIDO.ESTADO - 1]);
       if (est && est !== 'Entregado' && est !== 'Cancelado') pendientes++;
       if (est === 'En fabricación') enFab++;
-      const f = r[COL_PEDIDO.FECHA - 1];
-      if (f && est !== 'Cancelado') {
-        const d = new Date(f);
-        const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-        if (k === ym) totalMes += parseTotal(r[COL_PEDIDO.TOTAL - 1]);
-      }
-    });
-  }
-  const gas = ss.getSheetByName(GASTOS_SHEET);
-  if (gas && gas.getLastRow() > 1) {
-    gas.getDataRange().getValues().slice(1).forEach(r => {
-      const f = r[0];
-      if (!f) return;
-      const d = new Date(f);
-      const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-      if (k === ym) gastosMes += parseTotal(r[3]);
     });
   }
   const prod = ss.getSheetByName(PRODUCTOS_SHEET);
@@ -660,9 +646,29 @@ function getQuickStats() {
       if (str(r[0]) && num(r[3]) <= cfg.stockAlerta) stockBajo++;
     });
   }
+  const fins = Array.isArray(finanzasPrecalc) ? finanzasPrecalc : getFinanzasData_();
+  const cur = fins.find(m => m.mes === ym) || {
+    ingresos: 0, base: 0, iva: 0, costeMat: 0, costeEmb: 0, costeDirecto: 0,
+    costeTrabajo: 0, costeProd: 0, gastos: 0, gastosFijos: 0, beneficioBruto: 0,
+    beneficio: 0, flujoCaja: 0, irpfEst: 0
+  };
   return {
-    pendientes, enFab, totalMes: r2(totalMes), gastosMes: r2(gastosMes),
-    netoMes: r2(totalMes - gastosMes), prodsActivos, stockBajo
+    pendientes, enFab,
+    totalMes: r2(cur.ingresos),
+    baseMes: r2(cur.base),
+    ivaMes: r2(cur.iva),
+    costeMatMes: r2(cur.costeMat),
+    costeEmbMes: r2(cur.costeEmb),
+    costeDirectoMes: r2(cur.costeDirecto),
+    costeTrabajoMes: r2(cur.costeTrabajo),
+    costeProdMes: r2(cur.costeProd),
+    gastosMes: r2(cur.gastos),
+    gastosFijosMes: r2(cur.gastosFijos),
+    beneficioBrutoMes: r2(cur.beneficioBruto),
+    netoMes: r2(cur.beneficio),
+    flujoCajaMes: r2(cur.flujoCaja),
+    irpfMes: r2(cur.irpfEst),
+    prodsActivos, stockBajo
   };
 }
 
@@ -2223,6 +2229,21 @@ function actualizarHojasSinBorrar_(silent) {
   }
   mer.setTabColor(TAB_COLORS[MERMAS_SHEET]);
 
+  // 14. InventariosStock (recuentos reales de filamento y desfases)
+  let inv = ss.getSheetByName(INVENTARIO_SHEET);
+  if (!inv) {
+    inv = ss.insertSheet(INVENTARIO_SHEET);
+    inv.getRange('A1:J1').setValues([['Fecha', 'ID Inventario', 'Filamento (ID)', 'Material / Color', 'Teórico (g)', 'Real (g)', 'Diferencia (g)', 'Precio/kg (€)', 'Impacto (€)', 'Notas']])
+      .setFontWeight('bold').setBackground(THEME.dark).setFontColor('#FFFFFF').setVerticalAlignment('middle');
+    inv.setFrozenRows(1);
+    inv.getRange('A2:A1000').setNumberFormat('dd/MM/yyyy HH:mm');
+    inv.getRange('E2:G1000').setNumberFormat('#,##0" g"');
+    inv.getRange('H2:I1000').setNumberFormat('#,##0.00" €"');
+    [125, 130, 125, 160, 88, 82, 95, 92, 92, 220].forEach((w, i) => inv.setColumnWidth(i + 1, w));
+    creadas.push(INVENTARIO_SHEET);
+  }
+  inv.setTabColor(TAB_COLORS[INVENTARIO_SHEET]);
+
   // Colores de pestañas secundarias
   [CLIENTES_SHEET, NOTIF_SHEET, FINANZAS_SHEET].forEach(n => {
     const s = ss.getSheetByName(n);
@@ -2905,44 +2926,330 @@ function crearClientes_(silent) {
   return rows.length + ' clientes actualizados.';
 }
 
-function getFinanzasData_() {
+function buildOrderCostEngine_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const cfg = getConfigParams();
+  const stockList = getStockList_();
+  const stockById = {};
+  stockList.forEach(s => { stockById[s.id] = s; });
+
+  const prodById = {}, prodByName = {};
+  const pSh = ss.getSheetByName(PRODUCTOS_SHEET);
+  if (pSh && pSh.getLastRow() > 1) {
+    pSh.getDataRange().getValues().slice(1).forEach(r => {
+      const id = str(r[PROD_COL.ID - 1]);
+      const nm = normText(r[PROD_COL.NOMBRE - 1]);
+      if (id) prodById[id] = r;
+      if (nm) prodByName[nm] = r;
+    });
+  }
+
+  const packs = readPacksSheet_();
+  const pkById = {}, pkByName = {};
+  packs.forEach(p => {
+    pkById[normText(p.id)] = p;
+    pkByName[normText(p.nombre)] = p;
+  });
+
+  const FILS = [
+    [PROD_COL.FIL1, PROD_COL.GRAMOS1],
+    [PROD_COL.FIL2, PROD_COL.GRAMOS2],
+    [PROD_COL.FIL3, PROD_COL.GRAMOS3],
+    [PROD_COL.FIL4, PROD_COL.GRAMOS4]
+  ];
+
+  const expandFast = (items) => {
+    const out = [];
+    (items || []).forEach(it => {
+      const qty = Number(it.qty) || 1;
+      const pk = pkById[normText(it.id)] || pkByName[normText(it.name)];
+      if (pk && pk.items.length) {
+        const parsedCols = parsePackColorMap_(it.color);
+        const totalUnits = pk.items.reduce((a, s) => a + s.cantidad, 0) || 1;
+        const unitShare = parseTotal(it.price) / totalUnits;
+        pk.items.forEach((s, idx) => {
+          const pRow = prodById[s.id];
+          const pName = pRow ? str(pRow[PROD_COL.NOMBRE - 1]) : s.id;
+          const itemColor = parsedCols.map[normText(pName)] || parsedCols.map[normText(s.id)] || parsedCols.ordered[idx] || '';
+          out.push({
+            id: s.id, name: pName, size: s.talla || 'S', color: itemColor,
+            qty: s.cantidad * qty, price: unitShare, fromPack: pk.nombre
+          });
+        });
+      } else {
+        out.push(it);
+      }
+    });
+    return out;
+  };
+
+  const calcOrder = (items) => {
+    let costeMat = 0, costeEmb = 0, costeTrabajo = 0, sinCoste = 0, gramosTotal = 0;
+    const itemBreak = [];
+    const filUsage = [];
+    expandFast(items).forEach(it => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      const row = prodById[str(it.id)] || prodByName[normText(it.name)];
+      const lineRev = parseTotal(it.price) * qty;
+      if (!row) {
+        sinCoste += qty;
+        itemBreak.push({
+          id: str(it.id), nombre: str(it.name) || 'Artículo personalizado',
+          cat: 'otros', qty, ingresos: r2(lineRev), costeMat: 0, costeEmb: 0, costeTrabajo: 0, found: false
+        });
+        return;
+      }
+      const tallasRaw = str(row[PROD_COL.TALLAS - 1]);
+      const labels = (tallasRaw ? splitSemis(tallasRaw) : ['Único']).map(t => splitTalla(t).label);
+      let k = labels.map(normText).indexOf(normText(it.size));
+      if (k < 0) k = 0;
+
+      let mat = 0;
+      FILS.forEach(([cf, cg]) => {
+        const filRaw = str(row[cf - 1]);
+        const gramsRaw = str(row[cg - 1]);
+        if (!filRaw && !gramsRaw) return;
+        const gl = splitSemis(gramsRaw);
+        const gCell = k < gl.length ? gl[k] : (gl[0] || '');
+        const g = num(gCell) * qty;
+        if (g <= 0) return;
+        const baseId = stripStar(filRaw);
+        const baseObj = stockById[baseId] || null;
+        let usedId = baseId, usedLabel = baseObj ? `${baseObj.material} ${baseObj.color}`.trim() : baseId;
+        let priceKg = baseObj ? (baseObj.precioKg || 0) : 0;
+        if (isDynamicFil(filRaw, gramsRaw)) {
+          const res = resolveFilamentForColor_(filRaw, it.color, stockList);
+          usedId = res.stockId || baseId;
+          usedLabel = res.label || usedLabel;
+          if (res.stockId && stockById[res.stockId] && stockById[res.stockId].precioKg > 0) {
+            priceKg = stockById[res.stockId].precioKg;
+          }
+        }
+        const cFil = (g / 1000) * priceKg;
+        mat += cFil;
+        gramosTotal += g;
+        filUsage.push({ key: usedId || normText(usedLabel) || 'SIN_FIL', label: usedLabel || usedId || 'Sin definir', gramos: g, coste: cFil });
+      });
+
+      const mins = splitSemis(row[PROD_COL.MINUTOS - 1]);
+      const minUnit = k < mins.length ? num(mins[k]) : (num(mins[0]) || 0);
+      const trab = (minUnit / 60) * cfg.costoHora * qty;
+      const emb = cfg.embalaje * qty;
+
+      // Fallback si no tenía filamentos detallados pero sí S_COSTE/M_COSTE/L_COSTE en la hoja Productos
+      if (mat === 0 && trab === 0) {
+        const sc = [num(row[PROD_COL.S_COSTE - 1]), num(row[PROD_COL.M_COSTE - 1]), num(row[PROD_COL.L_COSTE - 1])];
+        const fallbackC = (sc[k] || sc[0] || 0) * qty;
+        if (fallbackC > emb) mat = fallbackC - emb;
+      }
+
+      const fallbackPvp = [num(row[PROD_COL.S_TOTAL - 1]), num(row[PROD_COL.M_TOTAL - 1]), num(row[PROD_COL.L_TOTAL - 1])];
+      const estRev = lineRev > 0 ? lineRev : (fallbackPvp[k] || fallbackPvp[0] || 0) * qty;
+
+      costeMat += mat;
+      costeEmb += emb;
+      costeTrabajo += trab;
+      itemBreak.push({
+        id: str(row[PROD_COL.ID - 1]),
+        nombre: str(row[PROD_COL.NOMBRE - 1]) || str(it.name),
+        cat: str(row[PROD_COL.CAT - 1]) || 'decoracion',
+        qty, ingresos: r2(estRev),
+        costeMat: r2(mat), costeEmb: r2(emb), costeTrabajo: r2(trab), found: true
+      });
+    });
+    return {
+      costeMat: r2(costeMat), costeEmb: r2(costeEmb), costeDirecto: r2(costeMat + costeEmb),
+      costeTrabajo: r2(costeTrabajo), costeProd: r2(costeMat + costeEmb + costeTrabajo),
+      gramosTotal: Math.round(gramosTotal), sinCoste, itemBreak, filUsage
+    };
+  };
+
+  return { cfg, stockList, calcOrder };
+}
+
+function getFinanzasData_(withReports) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const engine = buildOrderCostEngine_();
+  const cfg = engine.cfg;
   const map = {};
+  const ensureMonth = (key) => {
+    if (!map[key]) {
+      map[key] = {
+        mes: key, pedidos: 0, ingresos: 0,
+        costeMat: 0, costeEmb: 0, costeTrabajo: 0, gramos: 0, sinCoste: 0,
+        gastos: 0, gastosFijos: 0, gastosStock: 0, mermasCoste: 0, mermasG: 0
+      };
+    }
+    return map[key];
+  };
+
+  const catMap = {}, prodMap = {}, filMap = {}, tipoMap = {};
+  let totalSinCoste = 0;
+
   const ped = ss.getSheetByName(SHEET_NAME);
   if (ped && ped.getLastRow() > 1) {
     ped.getDataRange().getValues().slice(1).forEach(r => {
       const f = r[0];
-      if (!f || str(r[COL_PEDIDO.ESTADO - 1]) === 'Cancelado') return;
+      const est = str(r[COL_PEDIDO.ESTADO - 1]);
+      const tipo = str(r[COL_PEDIDO.TIPO - 1]) || 'Reserva';
+      if (!f || est === 'Cancelado' || tipo === 'Contacto') return;
       const d = new Date(f);
+      if (isNaN(d.getTime())) return;
       const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-      if (!map[key]) map[key] = { mes: key, pedidos: 0, ingresos: 0, gastos: 0 };
-      map[key].pedidos++;
-      map[key].ingresos += parseTotal(r[COL_PEDIDO.TOTAL - 1]);
+      const m = ensureMonth(key);
+      const tot = parseTotal(r[COL_PEDIDO.TOTAL - 1]);
+      m.pedidos++;
+      m.ingresos += tot;
+
+      const items = parseOrderItemsFromRow_(r);
+      const co = engine.calcOrder(items);
+      m.costeMat += co.costeMat;
+      m.costeEmb += co.costeEmb;
+      m.costeTrabajo += co.costeTrabajo;
+      m.gramos += co.gramosTotal;
+      m.sinCoste += co.sinCoste;
+      totalSinCoste += co.sinCoste;
+
+      if (withReports) {
+        if (!tipoMap[tipo]) tipoMap[tipo] = { tipo, pedidos: 0, ingresos: 0 };
+        tipoMap[tipo].pedidos++;
+        tipoMap[tipo].ingresos = r2(tipoMap[tipo].ingresos + tot);
+
+        const rawSum = co.itemBreak.reduce((a, x) => a + x.ingresos, 0);
+        const scale = (tot > 0 && rawSum > 0) ? (tot / rawSum) : 1;
+        co.itemBreak.forEach(ib => {
+          const revAdj = ib.ingresos * scale;
+          const baseAdj = revAdj / (1 + cfg.ivaRate);
+          const cDir = ib.costeMat + ib.costeEmb;
+          const ck = ib.cat || 'otros';
+          if (!catMap[ck]) catMap[ck] = { cat: ck, unidades: 0, ingresos: 0, base: 0, costeDir: 0 };
+          catMap[ck].unidades += ib.qty;
+          catMap[ck].ingresos += revAdj;
+          catMap[ck].base += baseAdj;
+          catMap[ck].costeDir += cDir;
+
+          const pk = ib.id || normText(ib.nombre);
+          if (!prodMap[pk]) prodMap[pk] = { nombre: ib.nombre, cat: ck, unidades: 0, ingresos: 0, base: 0, costeMat: 0, costeEmb: 0, costeTrabajo: 0, found: ib.found };
+          prodMap[pk].unidades += ib.qty;
+          prodMap[pk].ingresos += revAdj;
+          prodMap[pk].base += baseAdj;
+          prodMap[pk].costeMat += ib.costeMat;
+          prodMap[pk].costeEmb += ib.costeEmb;
+          prodMap[pk].costeTrabajo += ib.costeTrabajo;
+        });
+
+        co.filUsage.forEach(fu => {
+          if (!filMap[fu.key]) filMap[fu.key] = { label: fu.label, gramos: 0, coste: 0 };
+          filMap[fu.key].gramos += fu.gramos;
+          filMap[fu.key].coste += fu.coste;
+        });
+      }
     });
   }
+
   const gas = ss.getSheetByName(GASTOS_SHEET);
   if (gas && gas.getLastRow() > 1) {
     gas.getDataRange().getValues().slice(1).forEach(r => {
       const f = r[0];
       if (!f) return;
       const d = new Date(f);
+      if (isNaN(d.getTime())) return;
       const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-      if (!map[key]) map[key] = { mes: key, pedidos: 0, ingresos: 0, gastos: 0 };
-      map[key].gastos += parseTotal(r[3]);
+      const m = ensureMonth(key);
+      const imp = parseTotal(r[3]);
+      const catN = normText(r[2]);
+      m.gastos += imp;
+      // Filamento y Embalaje ya se descuentan por consumo real (COGS) en cada pedido para no duplicar gasto
+      if (catN.includes('filamento') || catN.includes('embalaje')) {
+        m.gastosStock += imp;
+      } else {
+        m.gastosFijos += imp;
+      }
     });
   }
-  return Object.values(map).sort((a, b) => a.mes.localeCompare(b.mes)).map(m => {
-    const base = r2(m.ingresos / (1 + cfg.ivaRate));
-    const iva = r2(m.ingresos - base);
+
+  const mer = ss.getSheetByName(MERMAS_SHEET);
+  if (mer && mer.getLastRow() > 1) {
+    mer.getDataRange().getValues().slice(1).forEach(r => {
+      const f = r[0];
+      if (!f) return;
+      const d = new Date(f);
+      if (isNaN(d.getTime())) return;
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      const m = ensureMonth(key);
+      m.mermasG += Math.round(num(r[2]));
+      m.mermasCoste += parseTotal(r[3]);
+    });
+  }
+
+  const list = Object.values(map).sort((a, b) => a.mes.localeCompare(b.mes)).map(m => {
+    const ingresos = r2(m.ingresos);
+    const base = r2(ingresos / (1 + cfg.ivaRate));
+    const iva = r2(ingresos - base);
+    const costeMat = r2(m.costeMat);
+    const costeEmb = r2(m.costeEmb);
+    const costeDirecto = r2(costeMat + costeEmb);
+    const costeTrabajo = r2(m.costeTrabajo);
+    const costeProd = r2(costeDirecto + costeTrabajo);
+    const mermasCoste = r2(m.mermasCoste);
+    const gastos = r2(m.gastos);
+    const gastosFijos = r2(m.gastosFijos);
+    const gastosStock = r2(m.gastosStock);
+    const beneficioBruto = r2(base - costeDirecto - mermasCoste);
+    const beneficio = r2(beneficioBruto - gastosFijos);
+    const beneficioConManoObra = r2(beneficio - costeTrabajo);
+    const irpfEst = r2(Math.max(0, beneficio * (cfg.bufferIRPF || 0)));
+    const flujoCaja = r2(ingresos - gastos);
     const [y, mo] = m.mes.split('-');
     return {
-      mes: m.mes, pedidos: m.pedidos,
-      ingresos: r2(m.ingresos), gastos: r2(m.gastos),
-      beneficio: r2(m.ingresos - m.gastos),
-      base, iva, trimestre: y + ' T' + Math.ceil(parseInt(mo, 10) / 3)
+      mes: m.mes, pedidos: m.pedidos, ingresos, base, iva,
+      costeMat, costeEmb, costeDirecto, costeTrabajo, costeProd,
+      mermasCoste, mermasG: m.mermasG, gramos: Math.round(m.gramos), sinCoste: m.sinCoste,
+      gastos, gastosFijos, gastosStock,
+      beneficioBruto, beneficio, beneficioConManoObra, irpfEst, flujoCaja,
+      trimestre: y + ' T' + Math.ceil(parseInt(mo, 10) / 3)
     };
   });
+
+  if (!withReports) return list;
+
+  const totalStockG = Math.round(engine.stockList.reduce((a, s) => a + (s.gramos || 0), 0));
+  const valorStockEur = r2(engine.stockList.reduce((a, s) => a + ((s.gramos || 0) / 1000) * (s.precioKg || 0), 0));
+
+  const ventasPorCat = Object.values(catMap).map(x => {
+    const margen = r2(x.base - x.costeDir);
+    return {
+      cat: x.cat, unidades: x.unidades, ingresos: r2(x.ingresos),
+      base: r2(x.base), costeDir: r2(x.costeDir), margen,
+      margenPct: x.base > 0 ? Math.round((margen / x.base) * 100) : 0
+    };
+  }).sort((a, b) => b.ingresos - a.ingresos);
+
+  const margenPorProd = Object.values(prodMap).map(x => {
+    const cDir = r2(x.costeMat + x.costeEmb);
+    const margen = r2(x.base - cDir);
+    return {
+      nombre: x.nombre, cat: x.cat, unidades: x.unidades,
+      ingresos: r2(x.ingresos), base: r2(x.base), costeDir: cDir,
+      costeTrabajo: r2(x.costeTrabajo), margen,
+      margenPct: x.base > 0 ? Math.round((margen / x.base) * 100) : 0,
+      found: x.found
+    };
+  }).sort((a, b) => b.margen - a.margen).slice(0, 20);
+
+  const filamentoConsumido = Object.values(filMap).map(x => ({
+    label: x.label, gramos: Math.round(x.gramos), coste: r2(x.coste)
+  })).sort((a, b) => b.gramos - a.gramos).slice(0, 15);
+
+  const pedidosPorTipo = Object.values(tipoMap).sort((a, b) => b.ingresos - a.ingresos);
+
+  return {
+    list,
+    reports: {
+      totalStockG, valorStockEur, totalSinCoste,
+      ventasPorCat, margenPorProd, filamentoConsumido, pedidosPorTipo
+    }
+  };
 }
 
 function crearFinanzas() { showAlert('✅ Finanzas', crearFinanzas_(false)); }
@@ -2953,14 +3260,25 @@ function crearFinanzas_(silent) {
   let sh = ss.getSheetByName(FINANZAS_SHEET);
   if (!sh) sh = ss.insertSheet(FINANZAS_SHEET);
   sh.clear();
-  const h = ['Mes', 'Nº pedidos', 'Ingresos', 'Gastos', 'Beneficio neto', 'Base imponible', `IVA ${Math.round(cfg.ivaRate * 100)}%`, 'Trimestre'];
+  const h = [
+    'Mes', 'Nº pedidos', 'Ingresos (IVA inc.)', 'Base imp.', `IVA ${Math.round(cfg.ivaRate * 100)}%`,
+    'Coste filamento', 'Coste embalaje', 'Mermas 3D', 'Otros gastos fijos',
+    'Beneficio neto real', 'IRPF est.', 'Compras/Gastos caja', 'Flujo caja', 'Trimestre'
+  ];
   sh.appendRow(h);
   sh.getRange(1, 1, 1, h.length).setFontWeight('bold').setBackground(THEME.dark).setFontColor('#FFFFFF');
   sh.setFrozenRows(1);
   sh.setTabColor(TAB_COLORS[FINANZAS_SHEET]);
-  list.forEach(m => sh.appendRow([m.mes, m.pedidos, m.ingresos, m.gastos, m.beneficio, m.base, m.iva, m.trimestre]));
-  if (list.length) sh.getRange(2, 3, list.length, 5).setNumberFormat('#,##0.00" €"');
-  return 'Finanzas actualizadas (' + list.length + ' meses).';
+  list.forEach(m => sh.appendRow([
+    m.mes, m.pedidos, m.ingresos, m.base, m.iva,
+    m.costeMat, m.costeEmb, m.mermasCoste, m.gastosFijos,
+    m.beneficio, m.irpfEst, m.gastos, m.flujoCaja, m.trimestre
+  ]));
+  if (list.length) {
+    sh.getRange(2, 3, list.length, 11).setNumberFormat('#,##0.00" €"');
+    sh.getRange(2, 10, list.length, 1).setFontWeight('bold').setBackground('#ECFDF5');
+  }
+  return 'Finanzas actualizadas con costes reales COGS (' + list.length + ' meses).';
 }
 
 function testGitHub() { showAlert('Test GitHub', testGitHub_(false)); }
@@ -3002,6 +3320,7 @@ function adminCall(token, action, payload) {
     case 'deletePack': return apiDeletePack_(p);
     case 'adjustStock': return apiAdjustStock_(p);
     case 'saveStockItem': return apiSaveStockItem_(p);
+    case 'saveStockAudit': return apiSaveStockAudit_(p);
     case 'logMerma': return apiLogMerma_(p);
     case 'addExpense': return apiSaveExpense_(p);
     case 'saveExpense': return apiSaveExpense_(p);
@@ -3015,6 +3334,7 @@ function adminCall(token, action, payload) {
     case 'saveTrabajo': return apiSaveTrabajo_(p);
     case 'deleteTrabajo': return apiDeleteTrabajo_(p);
     case 'uploadImage': return apiUploadImage_(p);
+    case 'listImages': return apiListImages_();
     case 'sendTemplateEmail': return apiSendTemplateEmail_(p);
     case 'saveTemplate': return apiSaveTemplate_(p);
     case 'deleteTemplate': return apiDeleteTemplate_(p);
@@ -3035,7 +3355,8 @@ function apiBootstrap_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const cfg = getConfigParams();
   const emp = getEmpresa();
-  const stats = getQuickStats();
+  const finPack = getFinanzasData_(true);
+  const stats = getQuickStats(finPack.list);
 
   // Pedidos (más recientes primero, últimos 120)
   const pedidos = [];
@@ -3316,8 +3637,9 @@ function apiBootstrap_() {
     })).sort((a, b) => b.faltaG - a.faltaG || b.gramosNec - a.gramosNec)
   };
 
-  // Gastos por categoría + Resumen trimestral (T1..T4)
-  const finanzas = getFinanzasData_();
+  // Gastos por categoría + Resumen trimestral (T1..T4) con COGS real
+  const finanzas = finPack.list;
+  const reports = finPack.reports;
   const catGasMap = {};
   if (gSh && gSh.getLastRow() > 1) {
     gSh.getDataRange().getValues().slice(1).forEach(r => {
@@ -3331,20 +3653,62 @@ function apiBootstrap_() {
   const trimMap = {};
   finanzas.forEach(m => {
     const t = m.trimestre;
-    if (!trimMap[t]) trimMap[t] = { trimestre: t, pedidos: 0, ingresos: 0, gastos: 0, base: 0, iva: 0, beneficio: 0 };
-    trimMap[t].pedidos += m.pedidos;
-    trimMap[t].ingresos = r2(trimMap[t].ingresos + m.ingresos);
-    trimMap[t].gastos = r2(trimMap[t].gastos + m.gastos);
-    trimMap[t].base = r2(trimMap[t].base + m.base);
-    trimMap[t].iva = r2(trimMap[t].iva + m.iva);
-    trimMap[t].beneficio = r2(trimMap[t].ingresos - trimMap[t].gastos);
+    if (!trimMap[t]) {
+      trimMap[t] = {
+        trimestre: t, pedidos: 0, ingresos: 0, base: 0, iva: 0,
+        costeMat: 0, costeEmb: 0, costeDirecto: 0, costeTrabajo: 0, mermasCoste: 0,
+        gastos: 0, gastosFijos: 0, beneficioBruto: 0, beneficio: 0, irpfEst: 0, flujoCaja: 0
+      };
+    }
+    const x = trimMap[t];
+    x.pedidos += m.pedidos;
+    x.ingresos = r2(x.ingresos + m.ingresos);
+    x.base = r2(x.base + m.base);
+    x.iva = r2(x.iva + m.iva);
+    x.costeMat = r2(x.costeMat + m.costeMat);
+    x.costeEmb = r2(x.costeEmb + m.costeEmb);
+    x.costeDirecto = r2(x.costeDirecto + m.costeDirecto);
+    x.costeTrabajo = r2(x.costeTrabajo + m.costeTrabajo);
+    x.mermasCoste = r2(x.mermasCoste + m.mermasCoste);
+    x.gastos = r2(x.gastos + m.gastos);
+    x.gastosFijos = r2(x.gastosFijos + m.gastosFijos);
+    x.beneficioBruto = r2(x.base - x.costeDirecto - x.mermasCoste);
+    x.beneficio = r2(x.beneficioBruto - x.gastosFijos);
+    x.irpfEst = r2(Math.max(0, x.beneficio * (cfg.bufferIRPF || 0)));
+    x.flujoCaja = r2(x.ingresos - x.gastos);
   });
   const trimestres = Object.values(trimMap).sort((a, b) => b.trimestre.localeCompare(a.trimestre));
 
+  // Historial de inventarios / recuentos de stock (últimos 15)
+  const invMap = {};
+  const invSh = ss.getSheetByName(INVENTARIO_SHEET);
+  if (invSh && invSh.getLastRow() > 1) {
+    const iv = invSh.getDataRange().getValues();
+    for (let i = Math.max(1, iv.length - 400); i < iv.length; i++) {
+      const r = iv[i];
+      const aid = str(r[1]);
+      if (!aid) continue;
+      if (!invMap[aid]) {
+        invMap[aid] = { id: aid, fecha: fmtDateEs(r[0], true), nota: str(r[9]), totalBobinas: 0, conDesfase: 0, diffG: 0, impactoEur: 0, rows: [] };
+      }
+      const diffG = Math.round(num(r[6]));
+      const impE = r2(num(r[8]));
+      invMap[aid].totalBobinas++;
+      if (diffG !== 0) invMap[aid].conDesfase++;
+      invMap[aid].diffG += diffG;
+      invMap[aid].impactoEur = r2(invMap[aid].impactoEur + impE);
+      invMap[aid].rows.push({
+        id: str(r[2]), label: str(r[3]), teoricoG: Math.round(num(r[4])),
+        realG: Math.round(num(r[5])), diffG, precioKg: r2(num(r[7])), impactoEur: impE
+      });
+    }
+  }
+  const inventarios = Object.values(invMap).reverse().slice(0, 15);
+
   return {
     empresa: emp, config: cfg, stats, analytics: getDashboardAnalytics_(), estados: ESTADOS, categoriasGasto: CATEGORIAS_GASTO,
-    pedidos, clientes, categorias, productos, packs, stock, tallerQueue, mermas,
-    gastos, gastosPorCat, finanzas, trimestres, inicio, guias, casos, trabajos, plantillas, notificaciones
+    pedidos, clientes, categorias, productos, packs, stock, tallerQueue, mermas, inventarios,
+    gastos, gastosPorCat, finanzas, trimestres, reports, inicio, guias, casos, trabajos, plantillas, notificaciones
   };
 }
 
@@ -3472,6 +3836,81 @@ function apiSaveStockItem_(p) {
   sh.getRange(row, 4).setNumberFormat('#,##0" g"');
   sh.getRange(row, 5).setNumberFormat('#,##0.00" €"');
   return { msg: `Bobina "${id}" guardada.` };
+}
+
+function apiSaveStockAudit_(p) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const stSh = ss.getSheetByName(STOCK_SHEET);
+  if (!stSh) throw new Error('No existe la hoja StockFilamento.');
+  let invSh = ss.getSheetByName(INVENTARIO_SHEET);
+  if (!invSh) { actualizarHojasSinBorrar_(true); invSh = ss.getSheetByName(INVENTARIO_SHEET); }
+
+  const items = Array.isArray(p.items) ? p.items : [];
+  if (!items.length) throw new Error('No hay bobinas para inventariar.');
+
+  const stockList = getStockList_();
+  const byRow = {};
+  stockList.forEach(s => { byRow[s.row] = s; });
+
+  const now = new Date();
+  const auditId = 'INV-' + Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd-HHmm');
+  const nota = str(p.nota);
+  const outRows = [];
+  const reportRows = [];
+  let conDesfase = 0, diffGTotal = 0, impactoTotal = 0, perdidaEur = 0, perdidaG = 0;
+
+  items.forEach(it => {
+    const s = byRow[parseInt(it.row, 10)];
+    if (!s) return;
+    const teorico = Math.round(s.gramos || 0);
+    const real = Math.max(0, Math.round(num(it.realG)));
+    const diff = real - teorico;
+    const imp = r2((diff / 1000) * (s.precioKg || 0));
+    if (diff !== 0) {
+      stSh.getRange(s.row, 4).setValue(real);
+      conDesfase++;
+    }
+    diffGTotal += diff;
+    impactoTotal = r2(impactoTotal + imp);
+    if (diff < 0) {
+      perdidaG += Math.abs(diff);
+      perdidaEur = r2(perdidaEur + Math.abs(imp));
+    }
+    const label = `${s.material} ${s.color}`.trim();
+    outRows.push([now, auditId, s.id, label, teorico, real, diff, r2(s.precioKg || 0), imp, nota]);
+    reportRows.push({ id: s.id, label, teoricoG: teorico, realG: real, diffG: diff, precioKg: r2(s.precioKg || 0), impactoEur: imp });
+  });
+
+  if (!outRows.length) throw new Error('No se encontraron bobinas válidas.');
+  const startR = invSh.getLastRow() + 1;
+  invSh.getRange(startR, 1, outRows.length, 10).setValues(outRows);
+  invSh.getRange(startR, 1, outRows.length, 1).setNumberFormat('dd/MM/yyyy HH:mm');
+  invSh.getRange(startR, 5, outRows.length, 3).setNumberFormat('#,##0" g"');
+  invSh.getRange(startR, 8, outRows.length, 2).setNumberFormat('#,##0.00" €"');
+
+  if (p.registrarMerma === true && perdidaG > 0) {
+    let mSh = ss.getSheetByName(MERMAS_SHEET);
+    if (!mSh) { actualizarHojasSinBorrar_(true); mSh = ss.getSheetByName(MERMAS_SHEET); }
+    mSh.appendRow([now, auditId, perdidaG, perdidaEur, 'Desfase inventario' + (nota ? ': ' + nota : ''), '']);
+    const lr = mSh.getLastRow();
+    mSh.getRange(lr, 1).setNumberFormat('dd/MM/yyyy HH:mm');
+    mSh.getRange(lr, 3).setNumberFormat('#,##0" g"');
+    mSh.getRange(lr, 4).setNumberFormat('#,##0.00" €"');
+  }
+
+  return {
+    msg: `Inventario ${auditId} guardado: ${conDesfase} bobinas con desfase (${diffGTotal >= 0 ? '+' : ''}${diffGTotal} g · ${formatEur(impactoTotal)}).`,
+    audit: {
+      id: auditId,
+      fecha: fmtDateEs(now, true),
+      nota,
+      totalBobinas: reportRows.length,
+      conDesfase,
+      diffG: diffGTotal,
+      impactoEur: impactoTotal,
+      rows: reportRows
+    }
+  };
 }
 
 function apiSaveExpense_(p) {
@@ -3703,15 +4142,38 @@ function apiSaveConfig_(p) {
 
 function apiUploadImage_(p) {
   const rawName = str(p.filename).replace(/^.*[\\/]/, '');
-  const cleanName = rawName.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9._-]/g, '');
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}\.(jpg|jpeg|png|webp|gif)$/i.test(cleanName)) {
+  const cleanName = rawName
+    .replace(/\s+/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ._-]/g, '');
+  if (!/^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ][a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ._-]{0,90}\.(jpg|jpeg|png|webp|gif)$/i.test(cleanName)) {
     throw new Error('Nombre de imagen inválido. Usa .jpg, .png, .webp o .gif.');
   }
   const b64 = String(p.base64 || '').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s+/g, '');
-  if (!b64 || b64.length > 4000000) throw new Error('Imagen vacía o demasiado grande (máx. ~2,8 MB).');
-  const fullPath = 'miwebdeimpresion10/img/' + cleanName;
+  if (!b64 || b64.length > 4200000) throw new Error('Imagen vacía o demasiado grande (máx. ~3 MB).');
+  const fullPath = 'miwebdeimpresion10/img/' + encodeURIComponent(cleanName);
   pushBinaryToGitHub_(fullPath, b64, 'Upload img/' + cleanName + ' · ' + fmtDateEs(new Date(), true));
-  return { path: 'img/' + cleanName, msg: `Foto subida a GitHub: img/${cleanName}` };
+  return { path: 'img/' + cleanName, name: cleanName, msg: `Foto subida a GitHub: img/${cleanName}` };
+}
+
+function apiListImages_() {
+  const cfg = getGitHubConfig();
+  const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/miwebdeimpresion10/img?ref=${encodeURIComponent(cfg.branch)}`;
+  const resp = UrlFetchApp.fetch(url, {
+    headers: { 'Authorization': 'token ' + cfg.token, 'Accept': 'application/vnd.github.v3+json' },
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() !== 200) throw new Error('No se pudo listar la carpeta img/ en GitHub (' + resp.getResponseCode() + ').');
+  const arr = JSON.parse(resp.getContentText());
+  const files = (Array.isArray(arr) ? arr : [])
+    .filter(x => x && x.type === 'file' && /\.(jpg|jpeg|png|webp|gif)$/i.test(x.name))
+    .map(x => ({
+      name: x.name,
+      path: 'img/' + x.name,
+      size: x.size || 0,
+      url: x.download_url || `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${cfg.branch}/miwebdeimpresion10/img/${encodeURIComponent(x.name)}`
+    }));
+  return { files, total: files.length };
 }
 
 function apiSaveTemplate_(p) {
@@ -3816,6 +4278,12 @@ function getAdminAppHtml_(brandName) {
   const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
   const execUrlJson = safeJson(execUrl);
   const initAuthJson = safeJson({ configured: !!isConfigured, brand: rawBrand });
+  const initSub = isConfigured
+    ? 'Inicia sesión para gestionar pedidos, catálogo, stock y finanzas.'
+    : 'Primera vez: crea tu contraseña de administrador.';
+  const initLbl = isConfigured ? 'Contraseña' : 'Nueva contraseña';
+  const initConfirmCls = isConfigured ? 'hide' : '';
+  const initBtn = isConfigured ? 'Entrar' : 'Guardar clave y entrar';
   const tpl = [
 '<!DOCTYPE html>',
 '<html lang="es"><head><meta charset="utf-8">',
@@ -3933,23 +4401,35 @@ function getAdminAppHtml_(brandName) {
 '.upBtn{white-space:nowrap;font-size:12px;padding:8px 10px;border:1px solid var(--bdr);border-radius:9px;background:#F7FAF8;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:4px}',
 '.upBtn:hover{border-color:var(--pri);background:var(--soft)}',
 '.side{overflow-y:auto}',
+'.modal.wide{max-width:860px}',
+'.imgGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px}',
+'.imgSlot{background:#FAFDFB;border:1px solid var(--bdr);border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:6px}',
+'.imgThumb{aspect-ratio:4/3;background:#EDF2EF;border-radius:7px;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:26px;color:#7A8E84;position:relative}',
+'.imgThumb img{width:100%;height:100%;object-fit:contain;display:block}',
+'.imgSlot b{font-size:12.5px;color:var(--dark);line-height:1.2}',
+'.imgSlot code{font-size:10.5px;color:var(--mut);word-break:break-all}',
+'.kpi em{display:block;font-style:normal;font-size:10.5px;color:var(--mut);margin-top:2px}',
+'.chartRow{display:grid;grid-template-columns:68px 1fr 78px;gap:8px;align-items:center;padding:5px 0;font-size:12px}',
+'.chartBars{display:flex;flex-direction:column;gap:3px}',
+'.chartBar{height:8px;border-radius:99px;min-width:2px}',
+'.infoNote{background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;border-radius:10px;padding:10px 12px;font-size:12px;margin-bottom:12px;line-height:1.45}',
 '</style></head><body>',
 '<div id="toast"></div>',
 
 '<!-- PANTALLA DE ACCESO -->',
 '<div id="authWrap">',
 '  <div class="authCard">',
-'    <span class="authTag">Panel de gestión v23</span>',
+'    <span class="authTag">Panel de gestión v24.0</span>',
 '    <h1 id="authBrand">__BRAND__</h1>',
-'    <p class="muted" id="authSub">Comprobando estado…</p>',
-'    <form id="authForm" class="hide" onsubmit="submitAuth(event)">',
-'      <label class="lbl" id="authLbl">Contraseña de administrador</label>',
+'    <p class="muted" id="authSub">__AUTH_SUB__</p>',
+'    <form id="authForm" onsubmit="submitAuth(event)">',
+'      <label class="lbl" id="authLbl">__AUTH_LBL__</label>',
 '      <input id="authPass" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres" required>',
-'      <div id="authConfirmWrap" class="hide">',
+'      <div id="authConfirmWrap" class="__AUTH_CONFIRM_CLS__">',
 '        <label class="lbl">Repite la contraseña</label>',
 '        <input id="authPass2" type="password" autocomplete="new-password" placeholder="Confirmar contraseña">',
 '      </div>',
-'      <button type="submit" class="pri" id="authBtn" style="width:100%;margin-top:14px;padding:11px">Entrar</button>',
+'      <button type="submit" class="pri" id="authBtn" style="width:100%;margin-top:14px;padding:11px">__AUTH_BTN__</button>',
 '    </form>',
 '    <div class="authErr" id="authErr"></div>',
 '  </div>',
@@ -3958,7 +4438,7 @@ function getAdminAppHtml_(brandName) {
 '<!-- APP PRINCIPAL -->',
 '<div id="appWrap" class="hide">',
 '  <aside class="side">',
-'    <div class="brand"><small>ERP Taller 3D · v23</small><h2 id="sideBrand">__BRAND__</h2></div>',
+'    <div class="brand"><small>ERP Taller 3D · v24</small><h2 id="sideBrand">__BRAND__</h2></div>',
 '    <div class="sideSec">Control</div>',
 '    <button class="navBtn compact act" data-v="dash" onclick="go(\'dash\')">📊 Inicio</button>',
 '    <div class="sideSec">Ventas y clientes</div>',
@@ -3996,23 +4476,31 @@ function getAdminAppHtml_(brandName) {
 '<div id="modalRoot"></div>',
 
 '<script>',
-'const EXEC_URL = __EXEC_URL__;',
-'const INIT_AUTH = __INIT_AUTH__;',
+'window.__ADMIN_BOOTED__=false;',
+'window.__BOOT_ERR__="";',
+'window.__showBootErr=function(msg){',
+'  var aw=document.getElementById("authWrap"),ae=document.getElementById("authErr");',
+'  if(aw&&!aw.classList.contains("hide")&&ae){ae.textContent=msg;ae.style.display="block";}',
+'};',
 'window.addEventListener("error",function(ev){',
-'  const aw=document.getElementById("authWrap"),ae=document.getElementById("authErr"),as=document.getElementById("authSub");',
-'  if(aw&&!aw.classList.contains("hide")&&ae){',
-'    if(as)as.textContent="Error al iniciar la aplicación.";',
-'    ae.textContent="Error JS: "+(ev&&ev.message?ev.message:"desconocido");ae.style.display="block";',
-'  }',
+'  var m="Error JS: "+(ev&&ev.message?ev.message:"desconocido")+(ev&&ev.lineno?" (lín. "+ev.lineno+(ev.colno?":"+ev.colno:"")+")":"");',
+'  if(!window.__BOOT_ERR__) window.__BOOT_ERR__=m;',
+'  window.__showBootErr(window.__BOOT_ERR__);',
 '});',
 'window.addEventListener("unhandledrejection",function(ev){',
-'  const aw=document.getElementById("authWrap"),ae=document.getElementById("authErr");',
-'  if(aw&&!aw.classList.contains("hide")&&ae&&ae.style.display!=="block"){',
-'    const r=ev&&ev.reason;ae.textContent=String(r&&r.message?r.message:(r||"Error inesperado"));ae.style.display="block";',
-'  }',
+'  var r=ev&&ev.reason;var m=String(r&&r.message?r.message:(r||"Error inesperado"));',
+'  if(!window.__BOOT_ERR__) window.__BOOT_ERR__=m;',
+'  window.__showBootErr(m);',
 '});',
+'setTimeout(function(){',
+'  if(!window.__ADMIN_BOOTED__&&!window.__BOOT_ERR__) window.__showBootErr("El script principal no terminó de cargar. Revisa que hayas copiado el archivo completo y publicado una Nueva versión.");',
+'},1800);',
+'</script>',
+'<script>',
+'const EXEC_URL = __EXEC_URL__;',
+'const INIT_AUTH = __INIT_AUTH__;',
 'let TOKEN = "";',
-'let IS_SETUP = false;',
+'let IS_SETUP = !(INIT_AUTH && INIT_AUTH.configured);',
 'let DB = null;',
 'let CUR_VIEW = "dash";',
 'let ORD_FILTER = "activos";',
@@ -4027,6 +4515,10 @@ function getAdminAppHtml_(brandName) {
 'let CONTENT_FILTER = "todos";',
 'let FIN_TAB = "resumen";',
 'let TALLER_TAB = "cola";',
+'let STOCK_TAB = "bobinas";',
+'let IMG_CACHE = null;',
+'let IMG_LOADING = false;',
+'let IMG_Q = "";',
 'let USE_FETCH = false;',
 
 'function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/\'/g,"&#39;");}',
@@ -4042,21 +4534,55 @@ function getAdminAppHtml_(brandName) {
 '  const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});',
 '  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);',
 '}',
-'function uploadImgToInput(fileEl,targetId,suggestedBase){',
+'function downloadHtmlFile(filename,htmlStr){',
+'  const blob=new Blob([htmlStr],{type:"text/html;charset=utf-8;"});',
+'  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);',
+'}',
+'function sanitizeExactId(s){',
+'  return String(s||"").trim().replace(/\\s+/g,"-").replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ_-]/g,"").replace(/-+/g,"-").replace(/^-|-$/g,"");',
+'}',
+'function fileToOptimizedJpg(file,maxSide,quality){',
+'  return new Promise((resolve,reject)=>{',
+'    const fr=new FileReader();',
+'    fr.onerror=()=>reject(new Error("No se pudo leer la imagen."));',
+'    fr.onload=()=>{',
+'      const img=new Image();',
+'      img.onerror=()=>resolve(fr.result);',
+'      img.onload=()=>{',
+'        try{',
+'          const m=maxSide||1600;',
+'          let w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;',
+'          if(w>m||h>m){if(w>=h){h=Math.round(h*(m/w));w=m;}else{w=Math.round(w*(m/h));h=m;}}',
+'          const cv=document.createElement("canvas");cv.width=w;cv.height=h;',
+'          const cx=cv.getContext("2d");cx.fillStyle="#FFFFFF";cx.fillRect(0,0,w,h);cx.drawImage(img,0,0,w,h);',
+'          resolve(cv.toDataURL("image/jpeg",quality||0.88));',
+'        }catch(_){resolve(fr.result);}',
+'      };',
+'      img.src=fr.result;',
+'    };',
+'    fr.readAsDataURL(file);',
+'  });',
+'}',
+'function uploadImgExact(fileEl,exactFilename,targetInputId,previewElId,onDone){',
 '  const f=fileEl.files&&fileEl.files[0]; if(!f) return;',
-'  if(f.size>2900000){toast("err","❌ Foto demasiado grande (máx. 2,8 MB).",4500);fileEl.value="";return;}',
-'  const ext=(f.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg";',
-'  const base=suggestedBase?slugClient(suggestedBase):slugClient(f.name.replace(/\\.[^.]+$/,""));',
-'  const fname=(base||("foto-"+Date.now()))+"."+ext;',
-'  const fr=new FileReader();',
-'  fr.onload=()=>{',
-'    toast("wait","⏳ Subiendo "+fname+" a GitHub…");',
-'    api("uploadImage",{filename:fname,base64:fr.result}).then(r=>{',
-'      const inp=document.getElementById(targetId); if(inp&&r.path){inp.value=r.path;inp.dispatchEvent(new Event("input"));}',
-'      toast("ok","✅ "+(r.msg||"Foto subida"),4000);',
-'    }).catch(e=>toast("err","❌ "+e.message,5500)).finally(()=>{fileEl.value="";});',
-'  };',
-'  fr.readAsDataURL(f);',
+'  if(f.size>15000000){toast("err","❌ Foto demasiado grande (máx. 15 MB antes de optimizar).",4500);fileEl.value="";return;}',
+'  toast("wait","⏳ Optimizando y subiendo "+exactFilename+"…");',
+'  fileToOptimizedJpg(f,1600,0.88).then(dataUrl=>{',
+'    return api("uploadImage",{filename:exactFilename,base64:dataUrl}).then(r=>{',
+'      if(targetInputId){const inp=document.getElementById(targetInputId);if(inp&&r.path){inp.value=r.path;inp.dispatchEvent(new Event("input"));}}',
+'      if(previewElId){const box=document.getElementById(previewElId);if(box){box.innerHTML=`<img src="${dataUrl}" alt="">`;}}',
+'      if(IMG_CACHE&&r.name){IMG_CACHE[r.name]={name:r.name,path:r.path,url:dataUrl,size:Math.round(dataUrl.length*0.75)};}',
+'      toast("ok","✅ "+(r.msg||"Foto subida: "+exactFilename),4000);',
+'      if(typeof onDone==="function") onDone(r,dataUrl);',
+'    });',
+'  }).catch(e=>toast("err","❌ "+e.message,5500)).finally(()=>{fileEl.value="";});',
+'}',
+'function uploadImgToInput(fileEl,targetId,suggestedBase,exactIdMode,suffix){',
+'  const f=fileEl.files&&fileEl.files[0]; if(!f) return;',
+'  const rawBase=exactIdMode?sanitizeExactId(suggestedBase):slugClient(suggestedBase||f.name.replace(/\\.[^.]+$/,""));',
+'  if(exactIdMode&&!rawBase){toast("err","❌ Escribe primero el Nombre o ID del producto para autonombrar la foto.",4500);fileEl.value="";return;}',
+'  const fname=(rawBase||("foto-"+Date.now()))+(suffix||"")+".jpg";',
+'  uploadImgExact(fileEl,fname,targetId,"");',
 '}',
 'function openMobMore(){',
 '  const items=[',
@@ -4086,40 +4612,46 @@ function getAdminAppHtml_(brandName) {
 '  if(!EXEC_URL) return Promise.reject(new Error("Sin URL de aplicación web."));',
 '  const hasAbort=typeof AbortController!=="undefined";',
 '  const ctrl=hasAbort?new AbortController():null;',
-'  const tm=setTimeout(()=>{if(ctrl)try{ctrl.abort();}catch(_){}},25000);',
+'  const tm=setTimeout(()=>{if(ctrl)try{ctrl.abort();}catch(_){}},35000);',
 '  return fetch(EXEC_URL,{method:"POST",redirect:"follow",signal:ctrl?ctrl.signal:undefined,headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({_adminRpc:true},body))})',
 '    .then(r=>r.text()).then(txt=>{',
-'      let j; try{j=JSON.parse(txt);}catch(_){throw new Error("El servidor devolvió HTML en lugar de datos. Revisa en Apps Script → Implementar que «Quién tiene acceso» sea «Cualquier usuario» y publica una Nueva versión.");}',
+'      let j; try{j=JSON.parse(txt);}catch(_){throw new Error("Google devolvió una página HTML en vez de datos (suele pasar tras inactividad o con varias cuentas de Google abiertas). Pulsa «Reintentar» o abre la app en una pestaña de incógnito.");}',
 '      if(!j.ok)throw new Error(j.error||"Error");',
 '      return j.data;',
 '    }).catch(err=>{',
-'      if(err&&err.name==="AbortError") throw new Error("Tiempo de espera agotado al conectar con Google Apps Script. Recarga e inténtalo de nuevo.");',
+'      if(err&&err.name==="AbortError") throw new Error("Google Apps Script tardó demasiado en responder (arranque en frío). Pulsa «Reintentar».");',
 '      throw err;',
 '    }).finally(()=>clearTimeout(tm));',
 '}',
 'function rpc(fnName,args,fetchBody){',
-'  if(USE_FETCH || !(window.google && google.script && google.script.run)) return rpcFetch(fetchBody);',
+'  const hasGas=!!(window.google && google.script && google.script.run);',
+'  if(USE_FETCH || !hasGas) return rpcFetch(fetchBody);',
 '  return new Promise((resolve,reject)=>{',
 '    let settled=false;',
-'    const fallback=reason=>{',
+'    const tryFetch=(reason,sticky)=>{',
 '      if(settled) return; settled=true; clearTimeout(tm);',
-'      if(EXEC_URL && fetchBody){USE_FETCH=true;rpcFetch(fetchBody).then(resolve,reject);}',
-'      else reject(new Error(reason));',
+'      if(EXEC_URL && fetchBody){',
+'        if(sticky) USE_FETCH=true;',
+'        rpcFetch(fetchBody).then(resolve,()=>reject(new Error(reason)));',
+'      } else reject(new Error(reason));',
 '    };',
-'    const tm=setTimeout(()=>fallback("El servidor de Google tardó demasiado en responder. Recarga la página o revisa que no tengas varias cuentas de Google abiertas."),12000);',
+'    const tm=setTimeout(()=>{',
+'      if(settled) return; settled=true;',
+'      reject(new Error("Google tardó más de 35 s en despertar el servidor. Pulsa «Reintentar» y cargará al instante."));',
+'    },35000);',
 '    try{',
 '      const runner=google.script.run',
 '        .withSuccessHandler(res=>{if(settled)return;settled=true;clearTimeout(tm);resolve(res);})',
 '        .withFailureHandler(err=>{',
 '          if(settled) return;',
 '          const m=String(err&&err.message?err.message:err);',
-'          if(/PERMISSION_DENIED|almacenamiento|403|401|failed|script/i.test(m) && EXEC_URL && fetchBody){fallback(m);}',
+'          if(/PERMISSION_DENIED|almacenamiento|403|401/i.test(m) && EXEC_URL && fetchBody){tryFetch(m,true);}',
 '          else{settled=true;clearTimeout(tm);reject(new Error(m));}',
 '        });',
-'      if(typeof runner[fnName]!=="function"){fallback("Función no disponible: "+fnName);return;}',
+'      if(typeof runner[fnName]!=="function"){tryFetch("Función no disponible: "+fnName,false);return;}',
 '      runner[fnName](...(args||[]));',
 '    }catch(ex){',
-'      fallback(String(ex&&ex.message?ex.message:ex));',
+'      tryFetch(String(ex&&ex.message?ex.message:ex),false);',
 '    }',
 '  });',
 '}',
@@ -4195,20 +4727,26 @@ function getAdminAppHtml_(brandName) {
 '}',
 
 'function reloadData(){',
-'  toast("wait","⏳ Cargando datos…");',
+'  toast("wait","⏳ Cargando datos del taller…");',
 '  return api("bootstrap").then(d=>{',
 '    DB=d;',
 '    document.getElementById("sideBrand").textContent=d.empresa.nombre;',
 '    toast("ok","✅ Datos actualizados",1400);',
 '    render();',
-'  }).catch(e=>toast("err","❌ "+e.message,5000));',
+'  }).catch(e=>{',
+'    toast("err","❌ "+e.message,6000);',
+'    if(!DB && TOKEN){',
+'      const el=document.getElementById("view");',
+'      if(el) el.innerHTML=`<div class="card" style="max-width:520px;margin:40px auto;text-align:center;padding:28px 20px"><h3>⚠️ No se pudieron cargar los datos</h3><p class="muted" style="margin:10px 0 18px">${esc(e.message)}</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="pri" onclick="USE_FETCH=false;reloadData()">🔄 Reintentar ahora</button><button onclick="doLogout()">Volver a iniciar sesión</button></div></div>`;',
+'    }',
+'  });',
 '}',
 
 'function doAction(action,payload,waitMsg){',
 '  toast("wait","⏳ "+(waitMsg||"Ejecutando…"));',
 '  return api(action,payload).then(r=>{',
 '    toast("ok","✅ "+(r&&r.msg?r.msg:"Hecho"),4200);',
-'    return api("bootstrap").then(d=>{DB=d;render();});',
+'    return api("bootstrap").then(d=>{DB=d;render();return r;});',
 '  }).catch(e=>toast("err","❌ "+e.message,5500));',
 '}',
 
@@ -4220,9 +4758,9 @@ function getAdminAppHtml_(brandName) {
 '}',
 
 'function closeModal(){document.getElementById("modalRoot").innerHTML="";}',
-'function openModal(title,bodyHtml,footHtml){',
+'function openModal(title,bodyHtml,footHtml,wide){',
 '  document.getElementById("modalRoot").innerHTML=',
-'    `<div class="modalBg" onclick="if(event.target===this)closeModal()"><div class="modal"><div class="modalHd"><h3>${esc(title)}</h3><button onclick="closeModal()">✕</button></div><div class="modalBd">${bodyHtml}</div>${footHtml?`<div class="modalFt">${footHtml}</div>`:""}</div></div>`;',
+'    `<div class="modalBg" onclick="if(event.target===this)closeModal()"><div class="modal${wide?" wide":""}"><div class="modalHd"><h3>${esc(title)}</h3><button onclick="closeModal()">✕</button></div><div class="modalBd">${bodyHtml}</div>${footHtml?`<div class="modalFt">${footHtml}</div>`:""}</div></div>`;',
 '}',
 
 'function render(){',
@@ -4237,7 +4775,7 @@ function getAdminAppHtml_(brandName) {
 '  else if(CUR_VIEW==="taller") { el.innerHTML=viewTaller(); if(TALLER_TAB==="calc") runQuickCalc(); }',
 '  else if(CUR_VIEW==="stock") el.innerHTML=viewStock();',
 '  else if(CUR_VIEW==="finance") el.innerHTML=viewFinance();',
-'  else if(CUR_VIEW==="web") el.innerHTML=viewWeb();',
+'  else if(CUR_VIEW==="web") { el.innerHTML=viewWeb(); if(WEB_TAB==="imagenes"&&!IMG_CACHE&&!IMG_LOADING) loadWebImages(false); }',
 '  else if(CUR_VIEW==="settings") el.innerHTML=viewSettings();',
 '}',
 
@@ -4262,14 +4800,14 @@ function getAdminAppHtml_(brandName) {
 '    <button class="pri sm" onclick="doAction(\'syncTodo\',{},\'Publicando web en GitHub…\')">🚀 Publicar TODO</button>',
 '  </div></div>',
 '  <div class="kpis">',
-'    <div class="kpi"><small>Pedidos activos</small><b>${s.pendientes}</b></div>',
-'    <div class="kpi"><small>Ingresos mes</small><b>${eur(s.totalMes)}</b></div>',
-'    <div class="kpi warn"><small>Gastos mes</small><b>${eur(s.gastosMes)}</b></div>',
-'    <div class="kpi ${s.netoMes<0?"err":""}"><small>Beneficio neto</small><b>${eur(s.netoMes)}</b></div>',
-'    <div class="kpi"><small>En fabricación</small><b>${enFab}</b></div>',
-'    <div class="kpi"><small>Ticket medio</small><b>${eur(an.ticketMedio||0)}</b></div>',
-'    <div class="kpi"><small>Clientes totales</small><b>${an.totalClientes||0}</b></div>',
-'    <div class="kpi ${s.stockBajo>0?"warn":""}"><small>Filamentos bajos</small><b>${s.stockBajo}</b></div>',
+'    <div class="kpi"><small>Pedidos activos</small><b>${s.pendientes}</b><em>${enFab} en fabricación</em></div>',
+'    <div class="kpi"><small>Ingresos mes</small><b>${eur(s.totalMes)}</b><em>Base ${eur(s.baseMes||0)} · IVA ${eur(s.ivaMes||0)}</em></div>',
+'    <div class="kpi warn"><small>Coste fab. mes</small><b>${eur(s.costeDirectoMes||0)}</b><em>Filamento ${eur(s.costeMatMes||0)} + Emb.</em></div>',
+'    <div class="kpi ${s.netoMes<0?"err":""}"><small>Beneficio real mes</small><b>${eur(s.netoMes)}</b><em>Sin IVA ni coste · IRPF ~${eur(s.irpfMes||0)}</em></div>',
+'    <div class="kpi warn"><small>Compras / Gastos</small><b>${eur(s.gastosMes)}</b><em>Caja: ${eur(s.flujoCajaMes||0)}</em></div>',
+'    <div class="kpi"><small>Ticket medio</small><b>${eur(an.ticketMedio||0)}</b><em>${an.totalClientes||0} clientes</em></div>',
+'    <div class="kpi"><small>Stock en taller</small><b>${eur(DB.reports?DB.reports.valorStockEur:0)}</b><em>${((DB.reports?DB.reports.totalStockG:0)/1000).toFixed(2)} kg</em></div>',
+'    <div class="kpi ${s.stockBajo>0?"warn":""}"><small>Filamentos bajos</small><b>${s.stockBajo}</b><em>&le; ${alerta} g</em></div>',
 '  </div>',
 '  <div class="card"><div class="cardHd"><h3>📊 Pedidos por estado</h3><span class="muted">Toca un estado para filtrar</span></div>',
 '    <div style="display:flex;gap:8px;flex-wrap:wrap">${DB.estados.map((e,i)=>{',
@@ -4297,9 +4835,9 @@ function getAdminAppHtml_(brandName) {
 '    </div>',
 '  </div>',
 '  <div class="grid2">',
-'    <div class="card"><div class="cardHd"><h3>💰 Últimos meses</h3><button class="sm" onclick="go(\'finance\')">Ver finanzas</button></div>',
-'      <div class="tblWrap"><table><thead><tr><th>Mes</th><th class="r">Ingresos</th><th class="r">Gastos</th><th class="r">Neto</th></tr></thead>',
-'      <tbody>${ultMeses.length?ultMeses.map(m=>`<tr><td><b>${esc(m.mes)}</b></td><td class="r">${eur(m.ingresos)}</td><td class="r">${eur(m.gastos)}</td><td class="r" style="font-weight:800;color:${m.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(m.beneficio)}</td></tr>`).join(""):"<tr><td colspan=\'4\' class=\'muted\'>Sin movimientos aún.</td></tr>"}</tbody></table></div>',
+'    <div class="card"><div class="cardHd"><h3>💰 Últimos meses (beneficio real)</h3><button class="sm" onclick="go(\'finance\')">Ver informes</button></div>',
+'      <div class="tblWrap"><table><thead><tr><th>Mes</th><th class="r">Ingresos</th><th class="r">Coste fab.</th><th class="r">Real neto</th></tr></thead>',
+'      <tbody>${ultMeses.length?ultMeses.map(m=>`<tr><td><b>${esc(m.mes)}</b></td><td class="r">${eur(m.ingresos)}</td><td class="r">${eur(m.costeDirecto||0)}</td><td class="r" style="font-weight:800;color:${m.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(m.beneficio)}</td></tr>`).join(""):"<tr><td colspan=\'4\' class=\'muted\'>Sin movimientos aún.</td></tr>"}</tbody></table></div>',
 '    </div>',
 '    <div class="card"><div class="cardHd"><h3>🧵 Alertas de filamento (&le; ${alerta} g)</h3><button class="sm" onclick="go(\'stock\')">Ir a stock</button></div>',
 '      ${bajos.length?bajos.map(x=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #EDF2EF">',
@@ -4449,14 +4987,14 @@ function getAdminAppHtml_(brandName) {
 '          <div><label class="lbl">Plazo estimado (opcional)</label><input id="mlPlazo" placeholder="Ej: 3-5 días laborables" oninput="refreshMailDraft(true)"></div>',
 '        </div>',
 '        <label class="lbl">Enlace de pago (opcional, genera botón verde)</label>',
-'        <input id="mlPay" placeholder="https://buy.stripe.com/… o PayPal.me/…">',
+'        <input id="mlPay" placeholder="https:&#47;&#47;buy.stripe.com&#47;… o PayPal.me&#47;…">',
 '        <label class="lbl">Detalles / mensaje extra ({extra})</label>',
-'        <textarea id="mlExtra" rows="3" placeholder="Ej: Pieza de 14 cm en PLA blanco mate, incluye diseño 3D personalizado." oninput="refreshMailDraft(true)"></textarea>',
+'        <textarea id="mlExtra" rows="3" placeholder="Ej: Pieza de 14 cm en PLA blanco mate, incluye diseño 3D personalizado." oninput="refreshMailDraft(true)"><\\/textarea>',
 '      </div>',
 '      <div class="card">',
 '        <div class="cardHd"><h3>2️⃣ Revisa y envía</h3><span class="pill ok">Diseño de marca</span></div>',
 '        <label class="lbl">Asunto *</label><input id="mlSubj">',
-'        <label class="lbl">Cuerpo del correo * (puedes editar libremente)</label><textarea id="mlBody" rows="9"></textarea>',
+'        <label class="lbl">Cuerpo del correo * (puedes editar libremente)</label><textarea id="mlBody" rows="9"><\\/textarea>',
 '        <div class="grid2" style="margin-top:8px">',
 '          <div><label class="lbl" style="margin-top:0">Cambiar estado del pedido</label>',
 '            <select id="mlEst"><option value="">(no cambiar)</option>${DB.estados.map(e=>`<option value="${esc(e)}" ${e===selTpl.estadoSug?"selected":""}>${esc(e)}</option>`).join("")}</select></div>',
@@ -4534,7 +5072,7 @@ function getAdminAppHtml_(brandName) {
 '    <div><label class="lbl">Estado sugerido</label><select id="tpest"><option value="">(ninguno)</option>${DB.estados.map(e=>`<option ${e===t.estadoSug?"selected":""}>${esc(e)}</option>`).join("")}</select></div></div>',
 '  <label class="lbl">Nombre *</label><input id="tpnom" value="${esc(t.nombre)}">',
 '  <label class="lbl">Asunto *</label><input id="tpasu" value="${esc(t.asunto)}">',
-'  <label class="lbl">Cuerpo * ({nombre} {codigo} {marca} {precio} {plazo} {punto} {extra})</label><textarea id="tpcue" rows="7">${esc(t.cuerpo)}</textarea>`;',
+'  <label class="lbl">Cuerpo * ({nombre} {codigo} {marca} {precio} {plazo} {punto} {extra})</label><textarea id="tpcue" rows="7">${esc(t.cuerpo)}<\\/textarea>`;',
 '  const foot=`${t.row>=2?`<button class="danger sm" onclick="if(confirm(\'¿Borrar plantilla?\')){closeModal();doAction(\'deleteTemplate\',{row:${t.row}},\'Borrando…\')}">Eliminar</button>`:""}<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveTpl(${t.row||0})">Guardar</button>`;',
 '  openModal(idx>=0?"Editar plantilla":"Nueva plantilla",body,foot);',
 '}',
@@ -4643,9 +5181,14 @@ function getAdminAppHtml_(brandName) {
 '    <div><label class="lbl">Nombre *</label><input id="pn" value="${esc(p.nombre)}"></div>',
 '    <div><label class="lbl">ID (vacío = auto)</label><input id="pid" value="${esc(p.id)}" placeholder="auto-desde-nombre"></div>',
 '  </div>',
-'  <label class="lbl">Subir foto del producto a GitHub (img/&lt;ID&gt;.jpg)</label>',
-'  <div class="upRow"><input id="pimgPath" value="${p.id?"img/"+esc(p.id)+".jpg":""}" readonly style="background:#F7FAF8"><label class="upBtn">📷 Subir foto<input type="file" accept="image/*" style="display:none" onchange="uploadImgToInput(this,\'pimgPath\',val(\'pid\')||val(\'pn\'))"></label></div>',
-'  <label class="lbl">Descripción corta</label><textarea id="pdesc" rows="2">${esc(p.desc)}</textarea>',
+'  <label class="lbl">Fotos del producto (se autonombran y convierten a .jpg automáticamente)</label>',
+'  <div class="upRow"><input id="pimgPath" value="${p.id?"img/"+esc(p.id)+".jpg":""}" readonly style="background:#F7FAF8" placeholder="Se guardará como img/<ID>.jpg"><label class="upBtn">📷 Principal<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'pimgPath\',val(\'pid\')||val(\'pn\'),true,\'\')"></label></div>',
+'  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">',
+'    <label class="upBtn" style="font-size:11px;padding:5px 8px">➕ Foto 2 (-2.jpg)<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'\',val(\'pid\')||val(\'pn\'),true,\'-2\')"></label>',
+'    <label class="upBtn" style="font-size:11px;padding:5px 8px">➕ Foto 3 (-3.jpg)<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'\',val(\'pid\')||val(\'pn\'),true,\'-3\')"></label>',
+'    <label class="upBtn" style="font-size:11px;padding:5px 8px">➕ Foto 4 (-4.jpg)<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'\',val(\'pid\')||val(\'pn\'),true,\'-4\')"></label>',
+'  </div>',
+'  <label class="lbl">Descripción corta</label><textarea id="pdesc" rows="2">${esc(p.desc)}<\\/textarea>',
 '  <div class="grid2">',
 '    <div><label class="lbl">Categoría principal</label><select id="pc1">${catOpts(p.cat,false)}</select></div>',
 '    <div><label class="lbl">Categoría secundaria</label><select id="pc2">${catOpts(p.cat2,true)}</select></div>',
@@ -4710,7 +5253,7 @@ function getAdminAppHtml_(brandName) {
 '    <div><label class="lbl">Descuento (%)</label><input id="pkd" type="number" min="0" max="90" value="${pk.descuento}"></div>',
 '  </div>',
 '  <label class="lbl">ID pack (vacío = auto)</label><input id="pkid" value="${esc(pk.id)}">',
-'  <label class="lbl">Descripción</label><textarea id="pkdesc" rows="2">${esc(pk.descripcion)}</textarea>',
+'  <label class="lbl">Descripción</label><textarea id="pkdesc" rows="2">${esc(pk.descripcion)}<\\/textarea>',
 '  <label class="chk" style="margin-top:10px"><input type="checkbox" id="pkact" ${pk.activo?"checked":""}> Activo en la web</label>',
 '  <div class="row" style="margin-top:14px"><label class="lbl" style="margin:0">Productos del pack (sin límite)</label><button type="button" class="sm" onclick="addPackRow()">+ Añadir producto</button></div>',
 '  <div id="pkRows" style="margin-top:8px"></div>`;',
@@ -4826,31 +5369,166 @@ function getAdminAppHtml_(brandName) {
 '  closeModal(); doAction("logMerma",payload,"Registrando merma…");',
 '}',
 
-'/* === 5. STOCK FILAMENTO === */',
+'/* === 5. STOCK FILAMENTO E INVENTARIO === */',
+'let LAST_AUDIT=null;',
 'function viewStock(){',
 '  const al=DB.config.stockAlerta;',
+'  const invs=DB.inventarios||[];',
+'  const totG=DB.stock.reduce((a,s)=>a+Math.max(0,Number(s.gramos)||0),0);',
+'  const totVal=DB.stock.reduce((a,s)=>a+Math.max(0,Number(s.gramos)||0)/1000*(Number(s.precioKg)||0),0);',
+'  const bajos=DB.stock.filter(s=>s.gramos<=al).length;',
+'  let bodyHtml="";',
+'  if(STOCK_TAB==="informes"){',
+'    bodyHtml=`<div class="card"><div class="cardHd"><h3>📋 Historial de inventarios (${invs.length})</h3><button class="pri sm" onclick="openStockAudit()">📋 Nuevo recuento</button></div>',
+'      ${invs.length?invs.map((inv,idx)=>{',
+'        const cls=inv.diffG===0?"ok":(inv.diffG<0?"err":"info");',
+'        const sign=inv.diffG>0?"+":"";',
+'        return `<div class="row" style="padding:10px 0;border-bottom:1px solid #EDF2EF">',
+'          <div><b>${esc(inv.id)}</b> <span class="muted">${esc(inv.fecha)}</span> <span class="pill ${cls}">${sign}${inv.diffG} g (${inv.impactoEur>=0?"+":""}${eur(inv.impactoEur)})</span>',
+'          <div class="muted">${inv.totalBobinas} bobinas · ${inv.conDesfase} con desfase${inv.nota?" · "+esc(inv.nota):""}</div></div>',
+'          <button class="sm" onclick="showSavedAudit(${idx})">Ver informe</button>',
+'        </div>`;',
+'      }).join(""):"<p class=\'muted\'>Aún no has hecho ningún recuento físico. Pulsa «📋 Hacer inventario» para pesar tus bobinas y detectar desfases.</p>"}</div>`;',
+'  } else {',
+'    bodyHtml=DB.stock.map((s,i)=>{',
+'      const pct=Math.min(100,Math.round((s.gramos/1000)*100));',
+'      const cls=s.gramos<=50?"err":(s.gramos<=al?"warn":"ok");',
+'      const link=safeUrl(s.proveedor);',
+'      return `<div class="card">',
+'        <div class="row"><div><b>${esc(s.material)} ${esc(s.color)}</b> <span class="muted">(${esc(s.id)})</span></div><span class="pill ${cls}">${Math.round(s.gramos)} g</span></div>',
+'        <div class="bar ${cls}"><i style="width:${pct}%"></i></div>',
+'        <div class="row" style="margin-top:6px">',
+'          <div class="muted">${eur(s.precioKg)}/kg · Valor ${eur(Math.max(0,s.gramos)/1000*(s.precioKg||0))}${link?` · <a href="${esc(link)}" target="_blank" rel="noopener" style="color:var(--pri-hi)">Reponer ↗</a>`:(s.proveedor?" · "+esc(s.proveedor):"")}</div>',
+'          <div class="row" style="gap:5px">',
+'            <button class="sm" onclick="doAction(\'adjustStock\',{row:${s.row},delta:-50},\'-50 g…\')">-50g</button>',
+'            <button class="sm" onclick="doAction(\'adjustStock\',{row:${s.row},delta:1000},\'+1 kg…\')">+1kg</button>',
+'            <button class="sm" title="Registrar fallo" onclick="openMermaIdx(${i})">⚠️</button>',
+'            <button class="sm" onclick="openStock(${i})">✏️</button>',
+'          </div>',
+'        </div>',
+'      </div>`;',
+'    }).join("")||`<div class="card"><p class="muted">No hay bobinas registradas.</p></div>`;',
+'  }',
 '  return `<div class="topBar"><h1>Stock de filamento (${DB.stock.length})</h1><div class="topActs">',
+'    <button class="sm" onclick="openStockAudit()">📋 Hacer inventario</button>',
 '    <button class="sm" onclick="openMerma(\'\')">⚠️ Fallo 3D</button>',
 '    <button class="pri sm" onclick="openStock(-1)">+ Nueva bobina</button>',
 '  </div></div>',
-'  ${DB.stock.map((s,i)=>{',
-'    const pct=Math.min(100,Math.round((s.gramos/1000)*100));',
-'    const cls=s.gramos<=50?"err":(s.gramos<=al?"warn":"ok");',
-'    const link=safeUrl(s.proveedor);',
-'    return `<div class="card">',
-'      <div class="row"><div><b>${esc(s.material)} ${esc(s.color)}</b> <span class="muted">(${esc(s.id)})</span></div><span class="pill ${cls}">${Math.round(s.gramos)} g</span></div>',
-'      <div class="bar ${cls}"><i style="width:${pct}%"></i></div>',
-'      <div class="row" style="margin-top:6px">',
-'        <div class="muted">${eur(s.precioKg)}/kg${link?` · <a href="${esc(link)}" target="_blank" rel="noopener" style="color:var(--pri-hi)">Reponer ↗</a>`:(s.proveedor?" · "+esc(s.proveedor):"")}</div>',
-'        <div class="row" style="gap:5px">',
-'          <button class="sm" onclick="doAction(\'adjustStock\',{row:${s.row},delta:-50},\'-50 g…\')">-50g</button>',
-'          <button class="sm" onclick="doAction(\'adjustStock\',{row:${s.row},delta:1000},\'+1 kg…\')">+1kg</button>',
-'          <button class="sm" title="Registrar fallo" onclick="openMermaIdx(${i})">⚠️</button>',
-'          <button class="sm" onclick="openStock(${i})">✏️</button>',
-'        </div>',
-'      </div>',
-'    </div>`;',
-'  }).join("")}`;',
+'  <div class="kpis">',
+'    <div class="kpi"><small>Bobinas</small><b>${DB.stock.length}</b><em>${(totG/1000).toFixed(2)} kg totales</em></div>',
+'    <div class="kpi"><small>Valor stock taller</small><b>${eur(totVal)}</b><em>A precio de compra</em></div>',
+'    <div class="kpi ${bajos>0?"warn":""}"><small>Stock bajo</small><b>${bajos}</b><em>&le; ${al} g</em></div>',
+'    <div class="kpi"><small>Inventarios</small><b>${invs.length}</b><em>Recuentos guardados</em></div>',
+'  </div>',
+'  <div class="subTabs">',
+'    <button class="${STOCK_TAB==="bobinas"?"act":""}" onclick="STOCK_TAB=\'bobinas\';render()">🧵 Bobinas (${DB.stock.length})</button>',
+'    <button class="${STOCK_TAB==="informes"?"act":""}" onclick="STOCK_TAB=\'informes\';render()">📋 Informes de inventario (${invs.length})</button>',
+'  </div>${bodyHtml}`;',
+'}',
+'function openStockAudit(){',
+'  if(!DB.stock.length){toast("err","No hay bobinas para inventariar.");return;}',
+'  const rows=DB.stock.map((s,i)=>{',
+'    const t=Math.round(s.gramos||0);',
+'    return `<tr><td><b>${esc(s.material)} ${esc(s.color)}</b><div class="muted" style="font-size:11px">${esc(s.id)} · ${eur(s.precioKg)}/kg</div></td>',
+'      <td class="r">${t} g</td>',
+'      <td class="r"><input type="number" min="0" step="1" class="audInp" data-row="${s.row}" data-teor="${t}" data-pkg="${s.precioKg||0}" data-idx="${i}" value="${t}" oninput="recalcAuditPreview()" style="width:92px;text-align:right;padding:6px 8px"></td>',
+'      <td class="r" id="audDiff_${i}"><span class="muted">0 g</span></td>',
+'      <td class="r" id="audEur_${i}"><span class="muted">0,00 €</span></td></tr>`;',
+'  }).join("");',
+'  const body=`<div class="infoNote">Pesa tus bobinas (recuerda restar la tara del carrete) y escribe el gramaje real. Al guardar se actualiza <b>StockFilamento</b> y se genera un informe de desfase en <b>InventariosStock</b>.</div>',
+'  <div id="audSummary" class="row" style="background:#F8FAFC;border:1px solid var(--bdr);border-radius:10px;padding:10px 12px;margin-bottom:10px">',
+'    <span><b>0</b> bobinas con desfase</span><span>Desfase neto: <b>0 g</b> (<b>0,00 €</b>)</span>',
+'  </div>',
+'  <div class="tblWrap" style="max-height:46vh;overflow:auto"><table>',
+'    <thead><tr><th>Bobina</th><th class="r">Teórico</th><th class="r">Real (g)</th><th class="r">Desfase g</th><th class="r">Impacto €</th></tr></thead>',
+'    <tbody>${rows}</tbody>',
+'  </table></div>',
+'  <label class="lbl">Nota del recuento (opcional)</label><input id="audNota" placeholder="Ej: Revisión fin de mes / cambio de estantería">',
+'  <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="audMerma" style="width:auto"> Registrar pérdida neta de gramos negativos en la hoja <b>Mermas</b> (afecta al beneficio real)</label>`;',
+'  openModal("📋 Hacer inventario de filamento",body,`<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveStockAudit()">💾 Guardar y ver informe</button>`,true);',
+'}',
+'function recalcAuditPreview(){',
+'  let con=0, dg=0, de=0;',
+'  document.querySelectorAll(".audInp").forEach(inp=>{',
+'    const t=Number(inp.dataset.teor)||0;',
+'    const pkg=Number(inp.dataset.pkg)||0;',
+'    const idx=inp.dataset.idx;',
+'    const r=Math.max(0,Math.round(Number(inp.value)||0));',
+'    const d=r-t;',
+'    const e=(d/1000)*pkg;',
+'    if(d!==0) con++;',
+'    dg+=d; de+=e;',
+'    const tdD=document.getElementById("audDiff_"+idx);',
+'    const tdE=document.getElementById("audEur_"+idx);',
+'    if(tdD) tdD.innerHTML=d===0?`<span class="muted">0 g</span>`:`<b style="color:${d<0?"var(--err)":"var(--pri-hi)"}">${d>0?"+":""}${d} g</b>`;',
+'    if(tdE) tdE.innerHTML=d===0?`<span class="muted">0,00 €</span>`:`<b style="color:${e<0?"var(--err)":"var(--pri-hi)"}">${e>0?"+":""}${eur(e)}</b>`;',
+'  });',
+'  const sum=document.getElementById("audSummary");',
+'  if(sum){',
+'    const col=dg===0?"var(--txt)":(dg<0?"var(--err)":"var(--pri-hi)");',
+'    sum.innerHTML=`<span><b>${con}</b> bobinas con desfase</span><span style="color:${col}">Desfase neto: <b>${dg>0?"+":""}${dg} g</b> (<b>${de>0?"+":""}${eur(de)}</b>)</span>`;',
+'  }',
+'}',
+'function saveStockAudit(){',
+'  const items=[];',
+'  document.querySelectorAll(".audInp").forEach(inp=>{',
+'    items.push({row:Number(inp.dataset.row),realG:Math.max(0,Math.round(Number(inp.value)||0))});',
+'  });',
+'  const nota=val("audNota");',
+'  const registrarMerma=!!(document.getElementById("audMerma")&&document.getElementById("audMerma").checked);',
+'  closeModal();',
+'  toast("wait","⏳ Guardando inventario y generando informe…");',
+'  api("saveStockAudit",{items,nota,registrarMerma}).then(res=>{',
+'    toast("ok","✅ "+(res.msg||"Inventario guardado."),4500);',
+'    return api("bootstrap",{}).then(data=>{',
+'      DB=data; STOCK_TAB="informes"; render();',
+'      if(res.audit) showAuditReport(res.audit);',
+'    });',
+'  }).catch(e=>toast("err","❌ "+e.message,5500));',
+'}',
+'function showSavedAudit(idx){',
+'  const a=(DB.inventarios||[])[idx];',
+'  if(a) showAuditReport(a);',
+'}',
+'function showAuditReport(audit){',
+'  LAST_AUDIT=audit;',
+'  const sign=audit.diffG>0?"+":"";',
+'  const perdG=(audit.rows||[]).reduce((a,r)=>a+(r.diffG<0?Math.abs(r.diffG):0),0);',
+'  const sobrG=(audit.rows||[]).reduce((a,r)=>a+(r.diffG>0?r.diffG:0),0);',
+'  const body=`<div class="kpis" style="margin-bottom:12px">',
+'    <div class="kpi"><small>Bobinas revisadas</small><b>${audit.totalBobinas}</b><em>${audit.conDesfase} con desfase</em></div>',
+'    <div class="kpi ${audit.diffG<0?"err":""}"><small>Desfase neto</small><b>${sign}${audit.diffG} g</b><em>${audit.impactoEur>0?"+":""}${eur(audit.impactoEur)}</em></div>',
+'    <div class="kpi warn"><small>Faltante / merma</small><b>-${perdG} g</b><em>Por debajo de teórico</em></div>',
+'    <div class="kpi"><small>Sobrante</small><b>+${sobrG} g</b><em>Por encima de teórico</em></div>',
+'  </div>',
+'  ${audit.nota?`<p class="muted" style="margin-bottom:10px">📝 Nota: ${esc(audit.nota)}</p>`:""}',
+'  <div class="tblWrap" style="max-height:46vh;overflow:auto"><table>',
+'    <thead><tr><th>Bobina</th><th class="r">Teórico</th><th class="r">Real</th><th class="r">Desfase</th><th class="r">€/kg</th><th class="r">Impacto</th></tr></thead>',
+'    <tbody>${(audit.rows||[]).map(r=>{',
+'      const c=r.diffG===0?"var(--mut)":(r.diffG<0?"var(--err)":"var(--pri-hi)");',
+'      return `<tr><td><b>${esc(r.label)}</b> <span class="muted">(${esc(r.id)})</span></td><td class="r">${r.teoricoG} g</td><td class="r">${r.realG} g</td>',
+'        <td class="r" style="font-weight:700;color:${c}">${r.diffG>0?"+":""}${r.diffG} g</td>',
+'        <td class="r">${eur(r.precioKg)}</td>',
+'        <td class="r" style="font-weight:700;color:${c}">${r.impactoEur>0?"+":""}${eur(r.impactoEur)}</td></tr>`;',
+'    }).join("")}</tbody>',
+'  </table></div>`;',
+'  openModal("📋 Informe "+audit.id+" · "+audit.fecha,body,`<button onclick="exportAuditCsv(LAST_AUDIT)">⬇️ CSV</button><button onclick="downloadAuditHtml(LAST_AUDIT)">🖨️ Informe HTML/PDF</button><button class="pri" onclick="closeModal()">Cerrar</button>`,true);',
+'}',
+'function exportAuditCsv(a){',
+'  if(!a) return;',
+'  downloadCsv("inventario-"+a.id+".csv",["ID","Bobina","Teórico (g)","Real (g)","Desfase (g)","Precio/kg €","Impacto €"],',
+'    (a.rows||[]).map(r=>[r.id,r.label,r.teoricoG,r.realG,r.diffG,r.precioKg,r.impactoEur]));',
+'}',
+'function downloadAuditHtml(a){',
+'  if(!a) return;',
+'  const emp=esc(DB.empresa.nombre||"Taller 3D");',
+'  const trs=(a.rows||[]).map(r=>`<tr><td>${esc(r.id)}</td><td>${esc(r.label)}</td><td style="text-align:right">${r.teoricoG} g</td><td style="text-align:right">${r.realG} g</td><td style="text-align:right;font-weight:700;color:${r.diffG<0?"#B91C1C":(r.diffG>0?"#047857":"#475569")}">${r.diffG>0?"+":""}${r.diffG} g</td><td style="text-align:right">${eur(r.precioKg)}</td><td style="text-align:right;font-weight:700">${r.impactoEur>0?"+":""}${eur(r.impactoEur)}</td></tr>`).join("");',
+'  const h=`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe ${esc(a.id)}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0F172A;max-width:920px;margin:auto}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th,td{border:1px solid #CBD5E1;padding:7px 9px}th{background:#0F172A;color:#fff;text-align:left}.meta{color:#475569;font-size:13px}.box{display:flex;gap:14px;margin:14px 0}.box div{flex:1;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px}@media print{.noprint{display:none}}</style></head><body>',
+'  <div class="noprint" style="text-align:right;margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px;cursor:pointer">🖨️ Imprimir / Guardar PDF</button></div>',
+'  <h1>Informe de inventario · ${esc(a.id)}</h1><div class="meta">${emp} · Fecha: ${esc(a.fecha)}${a.nota?" · Nota: "+esc(a.nota):""}</div>',
+'  <div class="box"><div><small>Bobinas revisadas</small><br><b>${a.totalBobinas}</b></div><div><small>Con desfase</small><br><b>${a.conDesfase}</b></div><div><small>Desfase neto (g)</small><br><b>${a.diffG>0?"+":""}${a.diffG} g</b></div><div><small>Impacto económico</small><br><b>${a.impactoEur>0?"+":""}${eur(a.impactoEur)}</b></div></div>',
+'  <table><thead><tr><th>ID</th><th>Bobina</th><th style="text-align:right">Teórico</th><th style="text-align:right">Real</th><th style="text-align:right">Desfase</th><th style="text-align:right">€/kg</th><th style="text-align:right">Impacto</th></tr></thead><tbody>${trs}</tbody></table></body></html>`;',
+'  downloadHtmlFile("informe-inventario-"+a.id+".html",h);',
 '}',
 'function openMermaIdx(i){const s=DB.stock[i];openMerma(s?s.id:"");}',
 'function openStock(idx){',
@@ -4858,7 +5536,7 @@ function getAdminAppHtml_(brandName) {
 '  const body=`<div class="grid2"><div><label class="lbl">Material</label><input id="sm" value="${esc(s.material)}"></div><div><label class="lbl">Color *</label><input id="sc" value="${esc(s.color)}" placeholder="Ej: Rojo, Blanco mate"></div></div>',
 '  <label class="lbl">ID (vacío = auto)</label><input id="sid" value="${esc(s.id)}">',
 '  <div class="grid2"><div><label class="lbl">Gramos disponibles</label><input id="sg" type="number" value="${s.gramos}"></div><div><label class="lbl">Precio / kg (€)</label><input id="sp" type="number" step="0.01" value="${s.precioKg}"></div></div>',
-'  <label class="lbl">Proveedor o enlace de compra</label><input id="sprov" value="${esc(s.proveedor)}" placeholder="https://… o nombre de tienda">`;',
+'  <label class="lbl">Proveedor o enlace de compra</label><input id="sprov" value="${esc(s.proveedor)}" placeholder="https:&#47;&#47;… o nombre de tienda">`;',
 '  openModal(idx>=0?"Editar bobina":"Nueva bobina",body,`<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveStock(${s.row})">Guardar</button>`);',
 '}',
 'function saveStock(row){',
@@ -4866,60 +5544,153 @@ function getAdminAppHtml_(brandName) {
 '  closeModal();',
 '  doAction("saveStockItem",payload,"Guardando bobina…");',
 '}',
-
-'/* === 6. FINANZAS, TRIMESTRES Y GASTOS === */',
+'',
+'/* === 6. FINANZAS, COGS REAL, TRIMESTRES E INFORMES === */',
 'function viewFinance(){',
-'  const totI=DB.finanzas.reduce((a,x)=>a+x.ingresos,0);',
-'  const totG=DB.finanzas.reduce((a,x)=>a+x.gastos,0);',
-'  const totN=totI-totG;',
-'  const totIva=DB.finanzas.reduce((a,x)=>a+x.iva,0);',
+'  const fin=DB.finanzas||[];',
+'  const totI=fin.reduce((a,x)=>a+(x.ingresos||0),0);',
+'  const totBase=fin.reduce((a,x)=>a+(x.base||0),0);',
+'  const totIva=fin.reduce((a,x)=>a+(x.iva||0),0);',
+'  const totMat=fin.reduce((a,x)=>a+(x.costeMat||0),0);',
+'  const totEmb=fin.reduce((a,x)=>a+(x.costeEmb||0),0);',
+'  const totDir=fin.reduce((a,x)=>a+(x.costeDirecto||0),0);',
+'  const totMer=fin.reduce((a,x)=>a+(x.mermasCoste||0),0);',
+'  const totFij=fin.reduce((a,x)=>a+(x.gastosFijos||0),0);',
+'  const totBen=fin.reduce((a,x)=>a+(x.beneficio||0),0);',
+'  const totIrpf=fin.reduce((a,x)=>a+(x.irpfEst||0),0);',
+'  const totG=fin.reduce((a,x)=>a+(x.gastos||0),0);',
+'  const totCaja=totI-totG;',
+'  const rep=DB.reports||{totalStockG:0,valorStockEur:0,totalSinCoste:0,ventasPorCat:[],margenPorProd:[],filamentoConsumido:[],pedidosPorTipo:[]};',
 '  const cats=DB.gastosPorCat||[];',
 '  const maxCat=cats.length?Math.max(1,cats[0].total):1;',
 '  const trims=DB.trimestres||[];',
-'  return `<div class="topBar"><h1>Finanzas y gastos</h1><div class="topActs">',
-'    <button class="sm" onclick="exportFinanceCsv()">⬇️ Finanzas CSV</button>',
-'    <button class="sm" onclick="exportExpensesCsv()">⬇️ Gastos CSV</button>',
-'    <button class="sm" onclick="doAction(\'refreshFinanzas\',{},\'Actualizando hoja Finanzas…\')">🔄 Sync</button>',
-'    <button class="pri sm" onclick="openExpense(-1)">+ Apuntar gasto</button>',
-'  </div></div>',
-'  <div class="kpis">',
-'    <div class="kpi"><small>Ingresos totales</small><b>${eur(totI)}</b></div>',
-'    <div class="kpi warn"><small>Gastos totales</small><b>${eur(totG)}</b></div>',
-'    <div class="kpi ${totN<0?"err":""}"><small>Beneficio neto</small><b>${eur(totN)}</b></div>',
-'    <div class="kpi"><small>IVA repercutido</small><b>${eur(totIva)}</b></div>',
-'  </div>',
-'  <div class="subTabs">',
-'    <button class="${FIN_TAB==="resumen"?"act":""}" onclick="FIN_TAB=\'resumen\';render()">📊 Mensual y gastos</button>',
-'    <button class="${FIN_TAB==="trimestres"?"act":""}" onclick="FIN_TAB=\'trimestres\';render()">📅 Trimestres (gestoría)</button>',
-'  </div>',
-'  ${FIN_TAB==="trimestres"?`<div class="card"><div class="cardHd"><h3>📅 Resumen trimestral (T1–T4)</h3></div><div class="tblWrap"><table>',
-'    <thead><tr><th>Trimestre</th><th class="c">Ped.</th><th class="r">Base imp.</th><th class="r">IVA</th><th class="r">Ingresos</th><th class="r">Gastos</th><th class="r">Neto</th></tr></thead>',
-'    <tbody>${trims.length?trims.map(t=>`<tr><td><b>${esc(t.trimestre)}</b></td><td class="c">${t.pedidos}</td><td class="r">${eur(t.base)}</td><td class="r">${eur(t.iva)}</td><td class="r">${eur(t.ingresos)}</td><td class="r">${eur(t.gastos)}</td><td class="r" style="font-weight:800;color:${t.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(t.beneficio)}</td></tr>`).join(""):"<tr><td colspan=\'7\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
-'  </table></div></div>`:`',
-'  <div class="grid2">',
-'    <div class="card"><div class="cardHd"><h3>📊 Resumen mensual</h3></div><div class="tblWrap"><table>',
-'      <thead><tr><th>Mes</th><th class="c">Ped.</th><th class="r">Ingr.</th><th class="r">Gast.</th><th class="r">Neto</th></tr></thead>',
-'      <tbody>${DB.finanzas.slice().reverse().map(m=>`<tr><td><b>${esc(m.mes)}</b></td><td class="c">${m.pedidos}</td><td class="r">${eur(m.ingresos)}</td><td class="r">${eur(m.gastos)}</td><td class="r" style="font-weight:800;color:${m.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(m.beneficio)}</td></tr>`).join("")||"<tr><td colspan=\'5\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
+'  let tabHtml="";',
+'  if(FIN_TAB==="trimestres"){',
+'    tabHtml=`<div class="card"><div class="cardHd"><h3>📅 Resumen trimestral (T1–T4 · gestoría)</h3><button class="sm" onclick="exportTrimestresCsv()">⬇️ Trimestres CSV</button></div><div class="tblWrap"><table>',
+'      <thead><tr><th>Trimestre</th><th class="c">Ped.</th><th class="r">Base imp.</th><th class="r">IVA</th><th class="r">Coste fab.</th><th class="r">Mermas</th><th class="r">Otros gast.</th><th class="r">Benef. real</th><th class="r">IRPF est.</th><th class="r">Compras caja</th><th class="r">Flujo caja</th></tr></thead>',
+'      <tbody>${trims.length?trims.map(t=>`<tr><td><b>${esc(t.trimestre)}</b></td><td class="c">${t.pedidos}</td><td class="r">${eur(t.base)}</td><td class="r">${eur(t.iva)}</td><td class="r">${eur(t.costeDirecto)}</td><td class="r">${eur(t.mermasCoste)}</td><td class="r">${eur(t.gastosFijos)}</td><td class="r" style="font-weight:800;color:${t.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(t.beneficio)}</td><td class="r">${eur(t.irpfEst)}</td><td class="r">${eur(t.gastos)}</td><td class="r" style="color:${t.flujoCaja>=0?"var(--pri-hi)":"var(--warn)"}">${eur(t.flujoCaja)}</td></tr>`).join(""):"<tr><td colspan=\'11\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
+'    </table></div></div>`;',
+'  } else if(FIN_TAB==="informes"){',
+'    const maxFil=rep.filamentoConsumido.length?Math.max(1,rep.filamentoConsumido[0].gramos):1;',
+'    tabHtml=`<div class="row" style="margin-bottom:10px">',
+'      <span class="muted">Análisis acumulado de márgenes reales (Base sin IVA &minus; filamento &minus; embalaje).${rep.totalSinCoste>0?" ⚠️ "+rep.totalSinCoste+" líneas sin ficha en Productos.":""}</span>',
+'      <button class="pri sm" onclick="downloadFinanceReportHtml()">🖨️ Informe completo (HTML/PDF)</button>',
+'    </div>',
+'    <div class="grid2">',
+'      <div class="card"><div class="cardHd"><h3>🏷️ Ventas y margen por categoría</h3></div><div class="tblWrap"><table>',
+'        <thead><tr><th>Categoría</th><th class="c">Uds.</th><th class="r">Base</th><th class="r">Coste</th><th class="r">Margen</th><th class="r">%</th></tr></thead>',
+'        <tbody>${rep.ventasPorCat.length?rep.ventasPorCat.map(c=>`<tr><td><b>${esc(c.cat)}</b></td><td class="c">${c.unidades}</td><td class="r">${eur(c.base)}</td><td class="r">${eur(c.costeDir)}</td><td class="r" style="font-weight:700;color:${c.margen>=0?"var(--pri-hi)":"var(--err)"}">${eur(c.margen)}</td><td class="r">${c.margenPct}%</td></tr>`).join(""):"<tr><td colspan=\'6\' class=\'muted\'>Sin ventas aún.</td></tr>"}</tbody>',
+'      </table></div></div>',
+'      <div class="card"><div class="cardHd"><h3>📦 Desglose por tipo de pedido</h3></div><div class="tblWrap"><table>',
+'        <thead><tr><th>Tipo</th><th class="c">Pedidos</th><th class="r">Ingresos</th><th class="r">Ticket medio</th></tr></thead>',
+'        <tbody>${rep.pedidosPorTipo.length?rep.pedidosPorTipo.map(p=>`<tr><td><b>${esc(p.tipo)}</b></td><td class="c">${p.pedidos}</td><td class="r">${eur(p.ingresos)}</td><td class="r">${eur(p.pedidos?p.ingresos/p.pedidos:0)}</td></tr>`).join(""):"<tr><td colspan=\'4\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
+'      </table></div>',
+'      <div style="margin-top:12px;padding:10px;background:#F8FAFC;border:1px solid var(--bdr);border-radius:10px" class="row">',
+'        <div><b>🧵 Valor inventario actual</b><div class="muted">${(rep.totalStockG/1000).toFixed(2)} kg en ${DB.stock.length} bobinas</div></div>',
+'        <b style="font-size:18px;color:var(--pri-hi)">${eur(rep.valorStockEur)}</b>',
+'      </div></div>',
+'    </div>',
+'    <div class="grid2">',
+'      <div class="card"><div class="cardHd"><h3>🏆 Top productos por margen real</h3></div><div class="tblWrap"><table>',
+'        <thead><tr><th>Producto</th><th class="c">Uds.</th><th class="r">Coste</th><th class="r">Margen</th><th class="r">%</th></tr></thead>',
+'        <tbody>${rep.margenPorProd.length?rep.margenPorProd.map(p=>`<tr><td><b>${esc(p.nombre)}</b>${p.found?"":" <span class=\'pill warn\' title=\'Sin ficha de coste\'>?</span>"}</td><td class="c">${p.unidades}</td><td class="r">${eur(p.costeDir)}</td><td class="r" style="font-weight:700;color:${p.margen>=0?"var(--pri-hi)":"var(--err)"}">${eur(p.margen)}</td><td class="r">${p.margenPct}%</td></tr>`).join(""):"<tr><td colspan=\'5\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
+'      </table></div></div>',
+'      <div class="card"><div class="cardHd"><h3>🧵 Filamento más consumido (en ventas)</h3></div>',
+'        ${rep.filamentoConsumido.length?rep.filamentoConsumido.map(f=>{',
+'          const pct=Math.max(5,Math.round((f.gramos/maxFil)*100));',
+'          return `<div style="padding:6px 0"><div class="row"><span><b>${esc(f.label)}</b></span><span><b>${f.gramos} g</b> <span class="muted">(${eur(f.coste)})</span></span></div>',
+'            <div style="height:7px;background:#E2E8F0;border-radius:99px;margin-top:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--pri);border-radius:99px"></div></div></div>`;',
+'        }).join(""):"<p class=\'muted\'>Sin consumo registrado aún.</p>"}',
+'      </div>',
+'    </div>`;',
+'  } else {',
+'    const chartMonths=fin.slice(-8);',
+'    const maxBar=chartMonths.length?Math.max(1,...chartMonths.map(m=>Math.max(m.ingresos||0,Math.abs(m.beneficio||0)))):1;',
+'    tabHtml=`${chartMonths.length?`<div class="card"><div class="cardHd"><h3>📈 Evolución: Ingresos vs Beneficio real</h3><span class="muted" style="font-size:11px">🟦 Ingresos · 🟩 Beneficio real</span></div>',
+'      ${chartMonths.map(m=>{',
+'        const wI=Math.max(2,Math.round(((m.ingresos||0)/maxBar)*100));',
+'        const wB=Math.max(2,Math.round((Math.abs(m.beneficio||0)/maxBar)*100));',
+'        const bCol=(m.beneficio||0)>=0?"#059669":"#DC2626";',
+'        return `<div class="chartRow"><div style="width:74px;font-size:12px;font-weight:700">${esc(m.mes)}</div><div class="chartBars">',
+'          <div class="chartBar"><i style="width:${wI}%;background:#3B82F6"></i><span>${eur(m.ingresos)}</span></div>',
+'          <div class="chartBar"><i style="width:${wB}%;background:${bCol}"></i><span style="color:${bCol};font-weight:700">${eur(m.beneficio)}</span></div>',
+'        </div></div>`;',
+'      }).join("")}</div>`:""}',
+'    <div class="card"><div class="cardHd"><h3>📊 Resumen mensual (COGS real)</h3></div><div class="tblWrap"><table>',
+'      <thead><tr><th>Mes</th><th class="c">Ped.</th><th class="r">Ingresos</th><th class="r">Base</th><th class="r">IVA</th><th class="r">Coste fab.</th><th class="r">Mermas</th><th class="r">Otros gast.</th><th class="r">Benef. real</th><th class="r">Compras caja</th><th class="r">Flujo caja</th></tr></thead>',
+'      <tbody>${fin.slice().reverse().map(m=>`<tr><td><b>${esc(m.mes)}</b></td><td class="c">${m.pedidos}</td><td class="r">${eur(m.ingresos)}</td><td class="r">${eur(m.base)}</td><td class="r">${eur(m.iva)}</td><td class="r">${eur(m.costeDirecto)}</td><td class="r">${eur(m.mermasCoste)}</td><td class="r">${eur(m.gastosFijos)}</td><td class="r" style="font-weight:800;color:${m.beneficio>=0?"var(--pri-hi)":"var(--err)"}">${eur(m.beneficio)}</td><td class="r">${eur(m.gastos)}</td><td class="r" style="color:${m.flujoCaja>=0?"var(--pri-hi)":"var(--warn)"}">${eur(m.flujoCaja)}</td></tr>`).join("")||"<tr><td colspan=\'11\' class=\'muted\'>Sin datos aún.</td></tr>"}</tbody>',
 '    </table></div></div>',
-'    <div class="card"><div class="cardHd"><h3>🥧 Gastos por categoría</h3></div>',
+'    <div class="card"><div class="cardHd"><h3>🥧 Compras y gastos por categoría</h3></div>',
 '      ${cats.length?cats.map(c=>{',
 '        const pctBar=Math.max(6,Math.round((c.total/maxCat)*100));',
 '        const pctTot=totG>0?Math.round((c.total/totG)*100):0;',
 '        return `<div style="padding:6px 0"><div class="row"><span><b>${esc(c.categoria)}</b> <span class="muted">(${pctTot}%)</span></span><b style="color:var(--warn)">${eur(c.total)}</b></div>',
 '          <div style="height:7px;background:#FEF3C7;border-radius:99px;margin-top:4px;overflow:hidden"><div style="height:100%;width:${pctBar}%;background:#D97706;border-radius:99px"></div></div></div>`;',
 '      }).join(""):"<p class=\'muted\'>Aún no hay gastos registrados.</p>"}',
-'    </div>',
-'  </div>`}',
-'  <div class="card"><div class="cardHd"><h3>🧾 Últimos gastos (${DB.gastos.length})</h3><button class="sm" onclick="openExpense(-1)">+ Nuevo</button></div>',
+'    </div>`;',
+'  }',
+'  return `<div class="topBar"><h1>Finanzas e informes</h1><div class="topActs">',
+'    <button class="sm" onclick="exportFinanceCsv()">⬇️ Finanzas CSV</button>',
+'    <button class="sm" onclick="exportExpensesCsv()">⬇️ Gastos CSV</button>',
+'    <button class="sm" onclick="doAction(\'refreshFinanzas\',{},\'Actualizando hoja Finanzas…\')">🔄 Sync</button>',
+'    <button class="pri sm" onclick="openExpense(-1)">+ Apuntar gasto</button>',
+'  </div></div>',
+'  <div class="kpis">',
+'    <div class="kpi"><small>Ingresos (IVA inc.)</small><b>${eur(totI)}</b><em>Base ${eur(totBase)}</em></div>',
+'    <div class="kpi warn"><small>Coste fab. real</small><b>${eur(totDir)}</b><em>Fil. ${eur(totMat)} + Emb. ${eur(totEmb)}</em></div>',
+'    <div class="kpi ${totBen<0?"err":""}"><small>Beneficio neto real</small><b>${eur(totBen)}</b><em>Tras mermas (${eur(totMer)}) y fijos (${eur(totFij)})</em></div>',
+'    <div class="kpi"><small>IVA repercutido</small><b>${eur(totIva)}</b><em>A liquidar</em></div>',
+'    <div class="kpi"><small>IRPF estimado</small><b>${eur(totIrpf)}</b><em>Reserva fiscal</em></div>',
+'    <div class="kpi warn"><small>Compras / Gastos</small><b>${eur(totG)}</b><em>Salidas de caja</em></div>',
+'    <div class="kpi ${totCaja<0?"err":""}"><small>Flujo de caja</small><b>${eur(totCaja)}</b><em>Ingresos &minus; Compras</em></div>',
+'    <div class="kpi"><small>Valor stock taller</small><b>${eur(rep.valorStockEur)}</b><em>${(rep.totalStockG/1000).toFixed(2)} kg</em></div>',
+'  </div>',
+'  <div class="infoNote">💡 <b>Beneficio real = Base imponible &minus; Filamento consumido &minus; Embalaje &minus; Mermas &minus; Gastos fijos.</b> Las compras de bobinas/embalaje de <i>Gastos</i> cuentan en <b>Flujo de caja</b>, pero NO se restan dos veces del beneficio real (así no importa si usaste filamento comprado el mes pasado).</div>',
+'  <div class="subTabs">',
+'    <button class="${FIN_TAB==="resumen"?"act":""}" onclick="FIN_TAB=\'resumen\';render()">📊 Mensual y gastos</button>',
+'    <button class="${FIN_TAB==="trimestres"?"act":""}" onclick="FIN_TAB=\'trimestres\';render()">📅 Trimestres (gestoría)</button>',
+'    <button class="${FIN_TAB==="informes"?"act":""}" onclick="FIN_TAB=\'informes\';render()">📈 Informes y estadísticas</button>',
+'  </div>${tabHtml}',
+'  ${FIN_TAB==="resumen"?`<div class="card"><div class="cardHd"><h3>🧾 Últimos gastos (${DB.gastos.length})</h3><button class="sm" onclick="openExpense(-1)">+ Nuevo</button></div>',
 '    ${DB.gastos.length?DB.gastos.map((g,gi)=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #EDF2EF">',
 '      <div><b>${esc(g.concepto)}</b> <span class="pill">${esc(g.categoria)}</span><div class="muted">${esc(g.fecha)}${g.proveedor?" · "+esc(g.proveedor):""}${g.notas?" · "+esc(g.notas):""}</div></div>',
 '      <div class="row" style="gap:6px"><b style="color:var(--warn)">-${eur(g.importe)}</b><button class="sm" onclick="openExpense(${gi})">✏️</button><button class="danger sm" onclick="if(confirm(\'¿Borrar gasto?\'))doAction(\'deleteExpense\',{row:${g.row}},\'Borrando…\')">✕</button></div>',
 '    </div>`).join(""):"<p class=\'muted\'>Aún no has registrado gastos. Pulsa «+ Apuntar gasto» cuando compres filamento, boquillas o embalaje.</p>"}',
-'  </div>`;',
+'  </div>`:""}`;',
 '}',
 'function exportFinanceCsv(){',
-'  downloadCsv("finanzas-"+new Date().toISOString().slice(0,10)+".csv",["Mes","Pedidos","Ingresos €","Gastos €","Beneficio neto €","Base imponible €","IVA €","Trimestre"],',
-'    DB.finanzas.map(m=>[m.mes,m.pedidos,m.ingresos,m.gastos,m.beneficio,m.base,m.iva,m.trimestre]));',
+'  downloadCsv("finanzas-"+new Date().toISOString().slice(0,10)+".csv",',
+'    ["Mes","Pedidos","Ingresos €","Base imp. €","IVA €","Coste filamento €","Coste embalaje €","Mermas €","Otros gastos fijos €","Beneficio real €","IRPF est. €","Compras/Gastos caja €","Flujo caja €","Trimestre"],',
+'    (DB.finanzas||[]).map(m=>[m.mes,m.pedidos,m.ingresos,m.base,m.iva,m.costeMat,m.costeEmb,m.mermasCoste,m.gastosFijos,m.beneficio,m.irpfEst,m.gastos,m.flujoCaja,m.trimestre]));',
+'}',
+'function exportTrimestresCsv(){',
+'  downloadCsv("trimestres-"+new Date().toISOString().slice(0,10)+".csv",',
+'    ["Trimestre","Pedidos","Base imp. €","IVA €","Ingresos €","Coste fab. €","Mermas €","Otros gastos €","Beneficio real €","IRPF est. €","Compras caja €","Flujo caja €"],',
+'    (DB.trimestres||[]).map(t=>[t.trimestre,t.pedidos,t.base,t.iva,t.ingresos,t.costeDirecto,t.mermasCoste,t.gastosFijos,t.beneficio,t.irpfEst,t.gastos,t.flujoCaja]));',
+'}',
+'function downloadFinanceReportHtml(){',
+'  const emp=esc(DB.empresa.nombre||"Taller 3D");',
+'  const hoy=new Date().toLocaleDateString("es-ES");',
+'  const fin=DB.finanzas||[];',
+'  const trims=DB.trimestres||[];',
+'  const rep=DB.reports||{totalStockG:0,valorStockEur:0,ventasPorCat:[],margenPorProd:[],filamentoConsumido:[]};',
+'  const totI=fin.reduce((a,x)=>a+(x.ingresos||0),0);',
+'  const totDir=fin.reduce((a,x)=>a+(x.costeDirecto||0),0);',
+'  const totBen=fin.reduce((a,x)=>a+(x.beneficio||0),0);',
+'  const totIva=fin.reduce((a,x)=>a+(x.iva||0),0);',
+'  const h=`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe financiero · ${emp}</title><style>body{font-family:system-ui,sans-serif;padding:28px;color:#0F172A;max-width:980px;margin:auto}h1{margin:0 0 4px}h2{margin:24px 0 8px;border-bottom:2px solid #0F172A;padding-bottom:4px;font-size:16px}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px}th,td{border:1px solid #CBD5E1;padding:6px 8px}th{background:#0F172A;color:#fff;text-align:left}.r{text-align:right}.box{display:flex;gap:12px;margin:14px 0}.box div{flex:1;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px}@media print{.noprint{display:none}}</style></head><body>',
+'  <div class="noprint" style="text-align:right;margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px;cursor:pointer">🖨️ Imprimir / Guardar PDF</button></div>',
+'  <h1>Informe financiero y márgenes · ${emp}</h1><p style="color:#475569;margin:0">Generado el ${esc(hoy)} · Stock actual en taller: ${eur(rep.valorStockEur)} (${(rep.totalStockG/1000).toFixed(2)} kg)</p>',
+'  <div class="box"><div><small>Ingresos (IVA inc.)</small><br><b>${eur(totI)}</b></div><div><small>Coste fab. real</small><br><b>${eur(totDir)}</b></div><div><small>Beneficio neto real</small><br><b>${eur(totBen)}</b></div><div><small>IVA repercutido</small><br><b>${eur(totIva)}</b></div></div>',
+'  <h2>Resumen trimestral</h2><table><thead><tr><th>Trimestre</th><th class="r">Ped.</th><th class="r">Base</th><th class="r">IVA</th><th class="r">Coste fab.</th><th class="r">Mermas</th><th class="r">Otros gast.</th><th class="r">Benef. real</th><th class="r">IRPF est.</th><th class="r">Caja</th></tr></thead><tbody>',
+'  ${trims.map(t=>`<tr><td><b>${esc(t.trimestre)}</b></td><td class="r">${t.pedidos}</td><td class="r">${eur(t.base)}</td><td class="r">${eur(t.iva)}</td><td class="r">${eur(t.costeDirecto)}</td><td class="r">${eur(t.mermasCoste)}</td><td class="r">${eur(t.gastosFijos)}</td><td class="r"><b>${eur(t.beneficio)}</b></td><td class="r">${eur(t.irpfEst)}</td><td class="r">${eur(t.flujoCaja)}</td></tr>`).join("")}</tbody></table>',
+'  <h2>Resumen mensual</h2><table><thead><tr><th>Mes</th><th class="r">Ped.</th><th class="r">Ingresos</th><th class="r">Base</th><th class="r">IVA</th><th class="r">Coste fab.</th><th class="r">Mermas</th><th class="r">Otros gast.</th><th class="r">Benef. real</th><th class="r">Compras caja</th></tr></thead><tbody>',
+'  ${fin.map(m=>`<tr><td><b>${esc(m.mes)}</b></td><td class="r">${m.pedidos}</td><td class="r">${eur(m.ingresos)}</td><td class="r">${eur(m.base)}</td><td class="r">${eur(m.iva)}</td><td class="r">${eur(m.costeDirecto)}</td><td class="r">${eur(m.mermasCoste)}</td><td class="r">${eur(m.gastosFijos)}</td><td class="r"><b>${eur(m.beneficio)}</b></td><td class="r">${eur(m.gastos)}</td></tr>`).join("")}</tbody></table>',
+'  <h2>Top productos por margen real</h2><table><thead><tr><th>Producto</th><th class="r">Uds.</th><th class="r">Base</th><th class="r">Coste</th><th class="r">Margen</th><th class="r">%</th></tr></thead><tbody>',
+'  ${(rep.margenPorProd||[]).map(p=>`<tr><td>${esc(p.nombre)}</td><td class="r">${p.unidades}</td><td class="r">${eur(p.base)}</td><td class="r">${eur(p.costeDir)}</td><td class="r"><b>${eur(p.margen)}</b></td><td class="r">${p.margenPct}%</td></tr>`).join("")}</tbody></table>',
+'  <h2>Filamento más consumido</h2><table><thead><tr><th>Filamento</th><th class="r">Gramos</th><th class="r">Coste</th></tr></thead><tbody>',
+'  ${(rep.filamentoConsumido||[]).map(f=>`<tr><td>${esc(f.label)}</td><td class="r">${f.gramos} g</td><td class="r">${eur(f.coste)}</td></tr>`).join("")}</tbody></table></body></html>`;',
+'  downloadHtmlFile("informe-financiero-"+new Date().toISOString().slice(0,10)+".html",h);',
 '}',
 'function exportExpensesCsv(){',
 '  downloadCsv("gastos-"+new Date().toISOString().slice(0,10)+".csv",["Fecha","Concepto","Categoría","Importe €","Proveedor","Notas"],',
@@ -4939,8 +5710,8 @@ function getAdminAppHtml_(brandName) {
 '  closeModal();',
 '  doAction("saveExpense",payload,"Guardando gasto…");',
 '}',
-
-'/* === 7. WEB Y CENTRO DE CONTENIDO (Guías · Blog · Casos · Galería) === */',
+'',
+'/* === 7. WEB, IMÁGENES Y CENTRO DE CONTENIDO === */',
 'let EDIT_GUIDE_PTS=[];',
 'let EDIT_BLOG_SECS=[];',
 'let EDIT_CASO_FOTOS=[];',
@@ -4961,6 +5732,45 @@ function getAdminAppHtml_(brandName) {
 '  const s=String(raw||"").trim(); if(!s) return [""];',
 '  const parts=(s.indexOf("\\n")!==-1?s.split(/\\r?\\n/):s.split(";")).map(x=>x.replace(/^\\s*[•\\-*]+\\s*/,"").trim()).filter(Boolean);',
 '  return parts.length?parts:[""];',
+'}',
+'function loadWebImages(force){',
+'  if(IMG_LOADING) return;',
+'  if(IMG_CACHE&&!force) return;',
+'  IMG_LOADING=true;',
+'  if(CUR_VIEW==="web"&&WEB_TAB==="imagenes") render();',
+'  api("listImages",{}).then(r=>{',
+'    const map={};',
+'    (r.files||[]).forEach(f=>{map[f.name]=f;});',
+'    IMG_CACHE=map;',
+'  }).catch(e=>{',
+'    toast("err","❌ "+e.message,5000);',
+'    if(!IMG_CACHE) IMG_CACHE={};',
+'  }).finally(()=>{',
+'    IMG_LOADING=false;',
+'    if(CUR_VIEW==="web"&&WEB_TAB==="imagenes") render();',
+'  });',
+'}',
+'function onSlotImgPick(el){',
+'  const fn=el.dataset.fname; if(!fn) return;',
+'  uploadImgExact(el,fn,"","",()=>{ if(CUR_VIEW==="web"&&WEB_TAB==="imagenes") render(); });',
+'}',
+'function renderImgSlot(fname,label,sub,extras){',
+'  const f=IMG_CACHE?IMG_CACHE[fname]:null;',
+'  const ok=!!f;',
+'  const thumb=ok?`<img src="${esc(f.url)}" alt="${esc(label)}" loading="lazy">`:`<span style="font-size:28px;opacity:.35">🖼️</span>`;',
+'  const extraBtns=(extras||[]).map(ex=>{',
+'    const has=IMG_CACHE&&IMG_CACHE[ex.fname];',
+'    return `<label class="sm" style="cursor:pointer;display:inline-flex;align-items:center;padding:4px 8px;border:1px solid ${has?"#059669":"var(--bdr)"};border-radius:7px;font-size:11px;background:${has?"#ECFDF5":"#fff"}">${has?"✓":"+"}${esc(ex.tag)}<input type="file" accept="image&#47;*" data-fname="${esc(ex.fname)}" onchange="onSlotImgPick(this)" style="display:none"></label>`;',
+'  }).join("");',
+'  return `<div class="imgSlot">',
+'    <div class="imgThumb">${thumb}</div>',
+'    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><b style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(label)}">${esc(label)}</b><span class="pill ${ok?"ok":"warn"}" style="font-size:10px;padding:1px 6px">${ok?"✅":"⚠️"}</span></div>',
+'    <div class="muted" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="img/${esc(fname)}">img/${esc(fname)}${sub?" · "+esc(sub):""}</div>',
+'    <div class="row" style="gap:4px;margin-top:6px;flex-wrap:wrap">',
+'      <label class="sm pri" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:1;padding:5px 8px;border-radius:7px;font-size:11px;font-weight:700">${ok?"🔄 Cambiar":"⬆️ Subir"}<input type="file" accept="image&#47;*" data-fname="${esc(fname)}" onchange="onSlotImgPick(this)" style="display:none"></label>',
+'      ${extraBtns}',
+'    </div>',
+'  </div>`;',
 '}',
 'function viewWeb(){',
 '  const guias=(DB.guias||[]).filter(g=>g.tipo!=="blog");',
@@ -4991,6 +5801,43 @@ function getAdminAppHtml_(brandName) {
 '    }).join("");',
 '    const otros=DB.inicio.filter(it=>!used.has(it.k));',
 '    if(otros.length) bodyHtml+=`<div class="card"><div class="cardHd"><h3>⚙️ Otros textos</h3><button class="pri sm" onclick="saveInicio()">💾 Guardar</button></div><div class="grid2">${otros.map(renderField).join("")}</div></div>`;',
+'  } else if(WEB_TAB==="imagenes"){',
+'    const totFiles=IMG_CACHE?Object.keys(IMG_CACHE).length:0;',
+'    const gens=[',
+'      {k:"estatua",n:"Estatua / Busto"},',
+'      {k:"nombre",n:"Llavero / Nombre"},',
+'      {k:"cartel",n:"Cartel / Placa"},',
+'      {k:"clicker",n:"Clicker / Fidget"}',
+'    ];',
+'    const q=IMG_Q.trim().toLowerCase();',
+'    const prods=(DB.productos||[]).filter(p=>p.id&&(!q||p.nombre.toLowerCase().includes(q)||p.id.toLowerCase().includes(q)||(p.cat||"").toLowerCase().includes(q)));',
+'    bodyHtml=`<div class="infoNote">📸 Todas las fotos que subas aquí se <b>optimizan y renombran automáticamente</b> al nombre exacto que espera tu web (<code>.jpg</code>) y se suben directo a <code>img/</code> en GitHub.</div>',
+'    <div class="row" style="margin-bottom:10px">',
+'      <span class="muted">${IMG_LOADING?"⏳ Cargando imágenes de GitHub…":(IMG_CACHE?totFiles+" imágenes detectadas en img/":"Pendiente de cargar")}</span>',
+'      <button class="sm" onclick="loadWebImages(true)">🔄 Refrescar lista</button>',
+'    </div>',
+'    <div class="card" style="border-left:4px solid #059669"><div class="cardHd"><h3>🎯 Portada principal y Generadores</h3></div>',
+'      <div class="imgGrid">',
+'        ${renderImgSlot("hero.jpg","Portada principal (Hero)","Inicio")}',
+'        ${gens.map(g=>renderImgSlot("promo-"+g.k+".jpg","Promo "+g.n,"Tarjeta")).join("")}',
+'      </div>',
+'    </div>',
+'    <div class="card" style="border-left:4px solid #2563EB"><div class="cardHd"><h3>✨ Galerías de Generadores (3 fotos c/u)</h3></div>',
+'      <div class="imgGrid">',
+'        ${gens.map(g=>[1,2,3].map(n=>renderImgSlot("gen-"+g.k+"-"+n+".jpg",g.n+" #"+n,"Galería")).join("")).join("")}',
+'      </div>',
+'    </div>',
+'    <div class="card" style="border-left:4px solid #7C3AED"><div class="cardHd"><h3>🗂️ Portadas de Categorías</h3></div>',
+'      <div class="imgGrid">',
+'        ${renderImgSlot("cat-packs.jpg","Packs","Especial")}',
+'        ${(DB.categorias||[]).map(c=>renderImgSlot("cat-"+c.id+".jpg",c.name||c.id,c.activo?"Activa":"Oculta")).join("")}',
+'      </div>',
+'    </div>',
+'    <div class="card" style="border-left:4px solid #D97706"><div class="cardHd"><h3>🛍️ Fotos de Productos (${prods.length})</h3><input value="${esc(IMG_Q)}" oninput="IMG_Q=this.value;render()" placeholder="Buscar producto…" style="max-width:210px;padding:6px 10px"></div>',
+'      <div class="imgGrid">',
+'        ${prods.map(p=>renderImgSlot(p.id+".jpg",p.nombre||p.id,p.cat||"",[{tag:"2",fname:p.id+"-2.jpg"},{tag:"3",fname:p.id+"-3.jpg"}])).join("")||"<p class=\'muted\'>Sin productos que coincidan.</p>"}',
+'      </div>',
+'    </div>`;',
 '  } else {',
 '    const show=(k)=>CONTENT_FILTER==="todos"||CONTENT_FILTER===k;',
 '    bodyHtml=`<div class="row" style="margin-bottom:10px">',
@@ -5019,6 +5866,7 @@ function getAdminAppHtml_(brandName) {
 '  <div class="subTabs">',
 '    <button class="${WEB_TAB==="content"?"act":""}" onclick="WEB_TAB=\'content\';render()">📚 Centro de Contenido (${totCont})</button>',
 '    <button class="${WEB_TAB==="inicio"?"act":""}" onclick="WEB_TAB=\'inicio\';render()">🏠 Portada, marca y anuncios</button>',
+'    <button class="${WEB_TAB==="imagenes"?"act":""}" onclick="WEB_TAB=\'imagenes\';render()">🖼️ Imágenes de la web</button>',
 '  </div>${bodyHtml}`;',
 '}',
 'function openContentPicker(){',
@@ -5045,7 +5893,7 @@ function getAdminAppHtml_(brandName) {
 '  const box=document.getElementById("bsecsList"); if(!box) return;',
 '  box.innerHTML=EDIT_BLOG_SECS.map((s,i)=>`<div class="filRow"><div class="row" style="margin-bottom:6px"><b style="font-size:12px">Sección ${i+1}</b><button type="button" class="danger sm" onclick="remBlogSec(${i})">✕</button></div>',
 '    <input value="${esc(s.sub||"")}" placeholder="Subtítulo (opcional)" oninput="EDIT_BLOG_SECS[${i}].sub=this.value" style="margin-bottom:6px">',
-'    <textarea rows="3" placeholder="Texto del párrafo…" oninput="EDIT_BLOG_SECS[${i}].body=this.value">${esc(s.body||"")}</textarea></div>`).join("");',
+'    <textarea rows="3" placeholder="Texto del párrafo…" oninput="EDIT_BLOG_SECS[${i}].body=this.value">${esc(s.body||"")}<\\/textarea></div>`).join("");',
 '}',
 'function addBlogSec(){EDIT_BLOG_SECS.push({sub:"",body:""});renderBlogSecs();}',
 'function remBlogSec(i){EDIT_BLOG_SECS.splice(i,1);if(!EDIT_BLOG_SECS.length)EDIT_BLOG_SECS.push({sub:"",body:""});renderBlogSecs();}',
@@ -5058,13 +5906,13 @@ function getAdminAppHtml_(brandName) {
 '  if(tipo==="blog"){',
 '    EDIT_BLOG_SECS=(g.sections&&g.sections.length)?g.sections.map(x=>({sub:x.sub||"",body:x.body||""})):[{sub:"",body:""}];',
 '    body+=`<div class="grid2"><div><label class="lbl">Fecha (ej: Diciembre 2026)</label><input id="gfec" value="${esc(g.fecha||"")}"></div>',
-'      <div><label class="lbl">Foto de portada</label><div class="upRow"><input id="gcov" value="${esc(g.cover||"")}" placeholder="img/blog-ejemplo.jpg"><label class="upBtn">📷<input type="file" accept="image/*" style="display:none" onchange="uploadImgToInput(this,\'gcov\',\'blog-\'+(val(\'gid\')||val(\'gtit\')))"></label></div></div></div>',
-'    <label class="lbl">Resumen / entradilla</label><textarea id="gint" rows="2">${esc(g.intro)}</textarea>',
+'      <div><label class="lbl">Foto de portada</label><div class="upRow"><input id="gcov" value="${esc(g.cover||"")}" placeholder="img/blog-ejemplo.jpg"><label class="upBtn">📷<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'gcov\',\'blog-\'+(val(\'gid\')||val(\'gtit\')))"></label></div></div></div>',
+'    <label class="lbl">Resumen / entradilla</label><textarea id="gint" rows="2">${esc(g.intro)}<\\/textarea>',
 '    <div class="row" style="margin-top:10px;margin-bottom:6px"><label class="lbl" style="margin:0">Secciones del artículo</label><button type="button" class="sm" onclick="addBlogSec()">+ Añadir sección</button></div>',
 '    <div id="bsecsList"></div>`;',
 '  } else {',
 '    EDIT_GUIDE_PTS=splitGuidePtsClient(g.points);',
-'    body+=`<label class="lbl">Introducción</label><textarea id="gint" rows="2">${esc(g.intro)}</textarea>',
+'    body+=`<label class="lbl">Introducción</label><textarea id="gint" rows="2">${esc(g.intro)}<\\/textarea>',
 '    <div class="row" style="margin-top:10px;margin-bottom:6px"><label class="lbl" style="margin:0">Puntos clave (sin punto y coma)</label><button type="button" class="sm" onclick="addGuidePt()">+ Añadir punto</button></div>',
 '    <div id="gptsList"></div>`;',
 '  }',
@@ -5089,7 +5937,7 @@ function getAdminAppHtml_(brandName) {
 'function renderCasoFotos(){',
 '  const box=document.getElementById("cfotosList"); if(!box) return;',
 '  box.innerHTML=EDIT_CASO_FOTOS.map((f,i)=>`<div class="upRow" style="margin-bottom:6px"><input id="cf_${i}" value="${esc(f)}" placeholder="img/caso-1.jpg" oninput="EDIT_CASO_FOTOS[${i}]=this.value">',
-'    <label class="upBtn">📷<input type="file" accept="image/*" style="display:none" onchange="uploadImgToInput(this,\'cf_${i}\',\'caso-\'+(val(\'cid\')||val(\'ctit\'))+\'-${i+1}\')"></label>',
+'    <label class="upBtn">📷<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'cf_${i}\',\'caso-\'+(val(\'cid\')||val(\'ctit\'))+\'-${i+1}\')"></label>',
 '    <button type="button" class="danger sm" onclick="EDIT_CASO_FOTOS.splice(${i},1);renderCasoFotos()">✕</button></div>`).join("");',
 '}',
 'function openCaso(idx){',
@@ -5097,12 +5945,12 @@ function getAdminAppHtml_(brandName) {
 '  EDIT_CASO_FOTOS=splitGuidePtsClient(c.fotos).filter(Boolean);',
 '  const body=`<div class="grid2"><div><label class="lbl">Título del proyecto *</label><input id="ctit" value="${esc(c.titulo)}"></div><div><label class="lbl">ID (auto)</label><input id="cid" value="${esc(c.id)}"></div></div>',
 '  <div class="grid2"><div><label class="lbl">Fecha</label><input id="cfec" value="${esc(c.fecha)}" placeholder="Ej: Diciembre 2026"></div>',
-'    <div><label class="lbl">Foto de portada</label><div class="upRow"><input id="cpor" value="${esc(c.portada)}" placeholder="img/caso-ejemplo.jpg"><label class="upBtn">📷 Subir<input type="file" accept="image/*" style="display:none" onchange="uploadImgToInput(this,\'cpor\',\'caso-\'+(val(\'cid\')||val(\'ctit\')))"></label></div></div></div>',
-'  <label class="lbl">Resumen corto</label><textarea id="cres" rows="2">${esc(c.resumen)}</textarea>',
+'    <div><label class="lbl">Foto de portada</label><div class="upRow"><input id="cpor" value="${esc(c.portada)}" placeholder="img/caso-ejemplo.jpg"><label class="upBtn">📷 Subir<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'cpor\',\'caso-\'+(val(\'cid\')||val(\'ctit\')))"></label></div></div></div>',
+'  <label class="lbl">Resumen corto</label><textarea id="cres" rows="2">${esc(c.resumen)}<\\/textarea>',
 '  <div class="grid3"><div><label class="lbl">Material</label><input id="cmat" value="${esc(c.material)}" placeholder="PLA+ blanco"></div><div><label class="lbl">Medidas</label><input id="cmed" value="${esc(c.medidas)}" placeholder="12 cm alto"></div><div><label class="lbl">Plazo</label><input id="cpla" value="${esc(c.plazo)}" placeholder="5 días"></div></div>',
-'  <label class="lbl">1. El encargo (qué pidió el cliente)</label><textarea id="cenc" rows="2">${esc(c.encargo)}</textarea>',
-'  <label class="lbl">2. Cómo lo hicimos (diseño e impresión)</label><textarea id="cpro" rows="2">${esc(c.proceso)}</textarea>',
-'  <label class="lbl">3. El resultado</label><textarea id="crst" rows="2">${esc(c.resultado)}</textarea>',
+'  <label class="lbl">1. El encargo (qué pidió el cliente)</label><textarea id="cenc" rows="2">${esc(c.encargo)}<\\/textarea>',
+'  <label class="lbl">2. Cómo lo hicimos (diseño e impresión)</label><textarea id="cpro" rows="2">${esc(c.proceso)}<\\/textarea>',
+'  <label class="lbl">3. El resultado</label><textarea id="crst" rows="2">${esc(c.resultado)}<\\/textarea>',
 '  <div class="row" style="margin-top:10px;margin-bottom:6px"><label class="lbl" style="margin:0">Fotos extra del proceso</label><button type="button" class="sm" onclick="EDIT_CASO_FOTOS.push(\'\');renderCasoFotos()">+ Añadir foto</button></div>',
 '  <div id="cfotosList"></div>',
 '  <label class="chk" style="margin-top:10px"><input type="checkbox" id="cact" ${c.activo?"checked":""}> Activo en la web</label>`;',
@@ -5116,7 +5964,7 @@ function getAdminAppHtml_(brandName) {
 '}',
 'function openTrabajo(idx){',
 '  const t=idx>=0?DB.trabajos[idx]:{row:0,img:"",titulo:"",texto:"",activo:true};',
-'  const body=`<label class="lbl">Foto *</label><div class="upRow"><input id="timg" value="${esc(t.img)}" placeholder="img/a-medida-7.jpg"><label class="upBtn">📷 Subir foto<input type="file" accept="image/*" style="display:none" onchange="uploadImgToInput(this,\'timg\',\'a-medida-\'+(val(\'ttit\')||Date.now()))"></label></div>',
+'  const body=`<label class="lbl">Foto *</label><div class="upRow"><input id="timg" value="${esc(t.img)}" placeholder="img/a-medida-7.jpg"><label class="upBtn">📷 Subir foto<input type="file" accept="image&#47;*" style="display:none" onchange="uploadImgToInput(this,\'timg\',\'a-medida-\'+(val(\'ttit\')||Date.now()))"></label></div>',
 '  <label class="lbl">Título</label><input id="ttit" value="${esc(t.titulo)}" placeholder="Ej: Llavero personalizado para peña">',
 '  <label class="lbl">Frase descriptiva</label><input id="ttxt" value="${esc(t.texto)}" placeholder="Opcional">',
 '  <label class="chk" style="margin-top:10px"><input type="checkbox" id="tact" ${t.activo?"checked":""}> Activo en la web</label>`;',
@@ -5169,12 +6017,17 @@ function getAdminAppHtml_(brandName) {
 'function val(id){const el=document.getElementById(id);return el?el.value.trim():"";}',
 'function chk(id){const el=document.getElementById(id);return !!(el&&el.checked);}',
 
+'window.__ADMIN_BOOTED__=true;',
 'initAuth();',
 '</script></body></html>'
   ].join('\n');
 
   return tpl
     .replace(/__BRAND__/g, () => safeBrand)
+    .replace('__AUTH_SUB__', () => initSub)
+    .replace('__AUTH_LBL__', () => initLbl)
+    .replace('__AUTH_CONFIRM_CLS__', () => initConfirmCls)
+    .replace('__AUTH_BTN__', () => initBtn)
     .replace('__EXEC_URL__', () => execUrlJson)
     .replace('__INIT_AUTH__', () => initAuthJson);
 }

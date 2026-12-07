@@ -502,3 +502,10 @@ section#navidad.container{padding-top:1.6rem}
   .gen-gallery{position:static}
 }
 
+/* Inicio · bloque "Los más pedidos": mostrar fotos enteras sin recortar */
+#feat.g3{align-items:stretch}
+#feat.g3 .card{display:flex;flex-direction:column}
+#feat.g3 .img{aspect-ratio:auto;height:auto;background:var(--soft);display:flex;align-items:center;justify-content:center}
+#feat.g3 .img img{width:100%;height:auto;object-fit:contain;display:block}
+#feat.g3 .body{flex:1;display:flex;flex-direction:column}
+#feat.g3 .add{margin-top:auto}
