@@ -28,7 +28,7 @@ const PACKS_CONFIG = [
     nombre: 'Pack Mesa Navideña',
     descuento: 10,
     productos: [
-      { id: 'Aro-para-Servilleta', cantidad: 4, talla: 'S' },
+      { id: 'Aro-para-Servilleta', cantidad: 1, talla: 'S' },
       { id: 'cuenco-de-caramelo', cantidad: 1, talla: 'S' },
       { id: 'Arbol-de-Navidad', cantidad: 1, talla: 'S' }
     ],
@@ -39,9 +39,12 @@ const PACKS_CONFIG = [
     nombre: 'Pack Bolas y Lazo',
     descuento: 15,
     productos: [
-      { id: 'Bola-de-Stich', cantidad: 1, talla: 'S' },
+      { id: 'Bola-de-Stich', cantidad: 3, talla: 'M' },
       { id: 'Bola-de-Snoopy', cantidad: 1, talla: 'S' },
-      { id: 'Lazo-Navideño', cantidad: 1, talla: 'S' }
+      { id: 'Lazo-Navideño', cantidad: 1, talla: 'S' },
+      { id: 'Bola-de-Snoopy', cantidad: 1, talla: 'S' },
+      { id: 'Bola-de-Stich', cantidad: 1, talla: 'S' },
+      { id: 'Jersey-Personalizable', cantidad: 1, talla: 'S' }
     ],
     descripcion: 'Decora tu árbol con tres piezas divertidas y ahorra comprándolas juntas.'
   }
