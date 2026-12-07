@@ -509,3 +509,77 @@ section#navidad.container{padding-top:1.6rem}
 #feat.g3 .img img{width:100%;height:auto;object-fit:contain;display:block}
 #feat.g3 .body{flex:1;display:flex;flex-direction:column}
 #feat.g3 .add{margin-top:auto}
+
+/* ===== Carrito y Confirmar reserva: bloques visuales con foto, detalles y ayuda ===== */
+.cart-steps{display:flex;align-items:center;gap:.65rem;margin:0 0 1.2rem;padding:.7rem 1rem;background:var(--surface);border:1px solid var(--line);border-radius:8px;font-size:.82rem;color:var(--muted)}
+.cart-steps span,.cart-steps a{display:inline-flex;align-items:center;gap:.45rem;font-weight:500;white-space:nowrap}
+.cart-steps b{width:1.45rem;height:1.45rem;border-radius:50%;display:grid;place-items:center;font-size:.74rem;background:var(--soft);color:var(--muted)}
+.cart-steps .on{color:var(--ink);font-weight:600}
+.cart-steps .on b{background:var(--accent);color:#fff}
+.cart-steps .done{color:#065F46}
+.cart-steps .done b{background:#D1FAE5;color:#065F46}
+.cart-steps i{flex:1;height:1px;background:var(--line);min-width:1rem}
+
+.cart-list{display:flex;flex-direction:column;gap:.85rem}
+.cart-list .line{display:grid;grid-template-columns:6.2rem 1fr;gap:1.1rem;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:10px;align-items:start}
+.cart-list .line:first-child{border-top:1px solid var(--line)}
+.cart-list .line .img{width:6.2rem;height:6.2rem;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--soft);display:flex;align-items:center;justify-content:center}
+.cart-list .line .img img{width:100%;height:100%;object-fit:cover;display:block}
+.line-info{min-width:0;display:flex;flex-direction:column;gap:.38rem}
+.line-top{display:flex;align-items:flex-start;justify-content:space-between;gap:.8rem}
+.line-name{font:600 1.05rem Fraunces,serif;color:var(--ink);line-height:1.25}
+.line-name:hover{color:var(--accent)}
+.cart-list .line .sub{font-size:1.05rem;font-weight:700;color:var(--ink);white-space:nowrap}
+.line-tags{display:flex;flex-wrap:wrap;gap:.35rem .55rem;font-size:.8rem;color:var(--muted)}
+.line-tags span{background:var(--soft);padding:.16rem .5rem;border-radius:5px}
+.line-tags b{color:var(--ink);font-weight:600}
+.line-note{font-size:.78rem;color:#374151;background:#FAFBF9;border-left:2px solid var(--accent);padding:.22rem .55rem;border-radius:3px}
+.line-acts{display:flex;align-items:center;gap:.8rem;margin-top:.3rem}
+.cart-list .line .qty button{width:2.1rem;height:2.1rem;font-size:1rem}
+.cart-list .line .qty span{min-width:2rem;font-size:.9rem}
+
+.summary{border-radius:10px;padding:1.4rem;box-shadow:0 4px 18px rgba(16,25,22,.04)}
+@media(min-width:768px){
+  .cw{grid-template-columns:1.35fr 1fr;gap:2.2rem;align-items:start}
+  .summary{position:sticky;top:5.6rem}
+}
+.sum-items{display:flex;flex-direction:column;gap:.75rem;margin-bottom:.9rem;padding-bottom:.9rem;border-bottom:1px solid var(--line)}
+.sum-item{display:grid;grid-template-columns:4.2rem 1fr auto;gap:.75rem;align-items:center;padding:.55rem;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.sum-thumb{position:relative;width:4.2rem;height:4.2rem;border-radius:6px;overflow:hidden;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+.sum-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.sum-thumb .ph{font-size:1.45rem}
+.sum-qty{position:absolute;top:-2px;right:-2px;min-width:1.25rem;height:1.25rem;padding:0 .28rem;border-radius:99px;background:var(--ink);color:#fff;font:700 .68rem Inter,sans-serif;display:grid;place-items:center;box-shadow:0 2px 5px rgba(0,0,0,.2)}
+.sum-meta{min-width:0;display:flex;flex-direction:column;gap:.12rem}
+.sum-meta b{font-size:.9rem;color:var(--ink);line-height:1.25}
+.sum-meta small{font-size:.76rem;color:var(--muted);line-height:1.3}
+.sum-meta .sum-note{color:#374151}
+.sum-price{font-size:.92rem;font-weight:700;color:var(--ink);white-space:nowrap}
+.sum-edit-row{display:flex;align-items:center;justify-content:space-between;font-size:.8rem;margin-bottom:.5rem}
+.sum-edit-row a{color:var(--accent);font-weight:600;text-decoration:underline}
+.sum-iva{border-top:1px dashed var(--line);margin-top:.55rem;padding-top:.45rem}
+.sum-iva p{font-size:.79rem;color:var(--muted);margin:.2rem 0}
+.notice-ok{background:#ECFDF5;border-left:4px solid #059669;color:#065F46;padding:.75rem .9rem;border-radius:6px;font-size:.83rem}
+.sum-back{justify-content:center!important;margin-top:.8rem!important;font-size:.85rem!important}
+.sum-back a{text-decoration:underline;color:var(--muted)}
+.sum-help{margin-top:1rem;padding:.85rem .95rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:.8rem}
+.sum-help b{display:block;font-size:.82rem;color:var(--ink)}
+.sum-help span{display:block;font-size:.74rem;color:var(--muted);margin-top:.1rem;line-height:1.3}
+.sum-help .sm-btn{min-height:2.1rem;padding:.35rem .8rem;font-size:.76rem;white-space:nowrap;flex:0 0 auto}
+
+/* Inicio · dar un punto más de presencia a los banners de Generadores sin romper la estética */
+.promo-row{margin-top:1.8rem;margin-bottom:1.8rem}
+.promo{padding:.9rem 1.25rem .9rem .9rem;gap:1.15rem;border-radius:12px;border:1px solid rgba(20,22,28,.09);box-shadow:0 3px 12px rgba(20,22,28,.04)}
+.promo:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(20,22,28,.1)}
+.pm-img{flex:0 0 4.6rem;height:4.6rem;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.pm-kicker{display:inline-block;font:700 .66rem Inter,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--accent);background:rgba(255,255,255,.78);padding:.16rem .48rem;border-radius:99px;margin-bottom:.28rem}
+.pm-txt b{font-size:1.22rem;line-height:1.2}
+.pm-txt span{font-size:.86rem;line-height:1.4;margin-top:.22rem}
+.pm-go{flex:0 0 auto;width:auto;height:2.35rem;padding:0 .95rem;border-radius:99px;font-size:.8rem;font-weight:600;gap:.3rem}
+.pm-go::before{content:'Probar '}
+@media(min-width:768px){
+  .promo{padding:1.15rem 1.55rem 1.15rem 1.15rem;gap:1.35rem}
+  .pm-img{flex-basis:5.6rem;height:5.6rem}
+  .pm-txt b{font-size:1.42rem}
+  .pm-txt span{font-size:.94rem}
+}
+

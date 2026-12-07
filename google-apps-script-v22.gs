@@ -414,7 +414,7 @@ function getConfigParams() {
     redondeo: 'Exacto', stockAlerta: 250,
     serieFactura: String(new Date().getFullYear()),
     sigFactura: 1,
-    descontarStockAuto: false
+    descontarStockAuto: true
   };
   if (!cfg) return out;
   const rows = cfg.getDataRange().getValues();
@@ -1444,7 +1444,10 @@ function generarFacturaPDF(d, esFacturaOficial) {
     <div style="margin-top:26px;padding:12px 14px;background:#F8FAF9;border-left:3px solid ${THEME.primary};font-size:10.5px;color:#4E5E57">
       ${estadoNota}${d.metodo_pago && d.metodo_pago !== '—' ? ' · Método de pago: <b>' + escHtml(d.metodo_pago) + '</b>.' : ''}
     </div>
-    <div style="margin-top:22px;text-align:center;font-size:10px;color:#7A8A82;border-top:1px solid #E2EAE5;padding-top:10px">
+    <div style="margin-top:12px;padding:11px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:6px;font-size:10.5px;color:#065F46">
+      <b>¿Algún problema o duda con tu pedido?</b> Escríbenos a <b>${escHtml(emp.email)}</b> o entra en <b>${escHtml(emp.web)}/contacto.html</b> indicando tu código <b>${escHtml(numDoc)}</b>.
+    </div>
+    <div style="margin-top:18px;text-align:center;font-size:10px;color:#7A8A82;border-top:1px solid #E2EAE5;padding-top:10px">
       Gracias por confiar en <b>${escHtml(emp.nombre)}</b> · ${escHtml(emp.email)} · ${escHtml(emp.web)}
     </div>
   </body></html>`;
@@ -1602,8 +1605,12 @@ function emailResumen(d, esAdmin, tienePdf) {
       </table>`
     : '';
 
+  const contactUrl = `${webBase}/contacto.html`;
   const boton = (!esAdmin && !isContact && !isRequest)
-    ? `<div style="text-align:center;margin:24px 0 6px"><a href="${trackUrl}" style="display:inline-block;background:${THEME.primary};color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:700">Seguir mi pedido →</a></div>
+    ? `<div style="text-align:center;margin:24px 0 6px">
+         <a href="${trackUrl}" style="display:inline-block;background:${THEME.primary};color:#fff;padding:13px 24px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:700;margin:4px">Seguir mi pedido →</a>
+         <a href="${contactUrl}" style="display:inline-block;background:#FFFFFF;color:${THEME.primaryHi};border:1px solid ${THEME.primary};padding:12px 20px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:700;margin:4px">¿Dudas? Contactar</a>
+       </div>
        ${tienePdf ? `<p style="text-align:center;font-size:11px;color:${THEME.muted};margin-top:8px">📎 Adjuntamos tu resumen de reserva en PDF. Recibirás tu factura simplificada numerada al confirmar el pago.</p>` : ''}`
     : '';
 
@@ -1922,7 +1929,7 @@ function actualizarHojasSinBorrar_(silent) {
     if (!keys.some(k => k.includes('alerta'))) cfg.appendRow(['Alerta stock bajo filamento (g)', 250, 'Avisa si baja de estos gramos']);
     if (!keys.some(k => k.includes('serie factura'))) cfg.appendRow(['Serie factura', yearNow, 'Prefijo de facturas (ej: 2026-0001)']);
     if (!keys.some(k => k.includes('siguiente') && k.includes('factura'))) cfg.appendRow(['Siguiente nº factura', 1, 'Se incrementa automáticamente']);
-    if (!keys.some(k => k.includes('descontar stock'))) cfg.appendRow(['Descontar stock al fabricar', false, 'TRUE = descuenta al pasar a "En fabricación"']);
+    if (!keys.some(k => k.includes('descontar stock'))) cfg.appendRow(['Descontar stock al fabricar', true, 'TRUE = descuenta al pasar a "En fabricación"']);
   }
   const cfgRows = cfg.getDataRange().getValues();
   for (let i = 1; i < cfgRows.length; i++) {
@@ -3400,6 +3407,7 @@ function adminCall(token, action, payload) {
     case 'orderSaveNote': return apiOrderSaveNote_(p);
     case 'orderSendInvoice': return apiOrderSendInvoice_(p);
     case 'orderDeductStock': return descontarStockPedido_(parseInt(p.row, 10));
+    case 'createOrder': return apiCreateOrder_(p);
     case 'deleteOrder': return apiDeleteOrder_(p);
     case 'saveProduct': return apiSaveProduct_(p);
     case 'duplicateProduct': return apiDuplicateProduct_(p);
@@ -4217,6 +4225,61 @@ function apiLogMerma_(p) {
   return { msg: `Merma registrada: -${gramos} g de ${filId} (~${formatEur(coste)}).` };
 }
 
+function apiCreateOrder_(p) {
+  const sh = getSheet();
+  const nombre = str(p.nombre);
+  if (!nombre) throw new Error('El nombre del cliente es obligatorio.');
+  const canal = str(p.canal) || 'Manual';
+  const codigo = str(p.codigo) || ('MAN-' + Math.random().toString(36).slice(2, 6).toUpperCase());
+  const rawItems = Array.isArray(p.items) ? p.items : [];
+  const items = rawItems
+    .filter(x => str(x.id) || str(x.name))
+    .map(x => ({
+      id: str(x.id),
+      name: str(x.name) || str(x.id),
+      size: str(x.size) || 'M',
+      color: str(x.color) || 'Único',
+      qty: Math.max(1, parseInt(x.qty, 10) || 1),
+      price: Math.max(0, num(x.price))
+    }));
+  const artTxt = str(p.articulos) || items.map((it, i) =>
+    `${i + 1}. ${it.name} | Cant: ${it.qty} | Color: ${it.color} | Talla: ${it.size} | ${formatEur(it.price * it.qty)}`
+  ).join('\n');
+  if (!artTxt) throw new Error('Añade al menos un producto o una descripción.');
+  const sumItems = items.reduce((s, it) => s + it.price * it.qty, 0);
+  const total = (p.total !== '' && p.total !== undefined && p.total !== null) ? Math.max(0, num(p.total)) : Math.round(sumItems * 100) / 100;
+  const estado = str(p.estado) || 'Reserva recibida';
+  const punto = str(p.punto_recogida) || 'Acordado';
+  const notaInt = [canal ? `[${canal}]` : '', str(p.nota_interna)].filter(Boolean).join(' ');
+  const rowVals = [
+    new Date(),
+    codigo,
+    str(p.tipo) || (items.length ? 'Catálogo' : 'A medida'),
+    nombre,
+    str(p.email),
+    str(p.telefono),
+    str(p.direccion) || ('Recogida en: ' + punto),
+    artTxt,
+    total,
+    str(p.notas),
+    estado,
+    str(p.metodo_pago) || 'efectivo',
+    str(p.entrega) || 'recogida',
+    punto,
+    '',
+    '',
+    items.length ? JSON.stringify(items) : '',
+    notaInt
+  ];
+  sh.appendRow(rowVals);
+  const newRow = sh.getLastRow();
+  if (p.descontarStock === true || (estado === 'En fabricación' && getConfig().descontarStockAuto)) {
+    try { descontarStockPedido_(newRow); } catch (_) {}
+  }
+  try { refreshFinanzasYClientes_(); } catch (_) {}
+  return { msg: `Pedido manual ${codigo} creado (${formatEur(total)}).`, codigo, row: newRow };
+}
+
 function apiDeleteOrder_(p) {
   const row = parseInt(p.row, 10);
   const sh = getSheet();
@@ -4613,13 +4676,42 @@ function getAdminAppHtml_(brandName) {
 '.chartBars{display:flex;flex-direction:column;gap:3px}',
 '.chartBar{height:8px;border-radius:99px;min-width:2px}',
 '.infoNote{background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;border-radius:10px;padding:10px 12px;font-size:12px;margin-bottom:12px;line-height:1.45}',
+'.hint{display:block;font-size:11px;color:var(--mut);margin-top:3px;line-height:1.35;font-weight:400}',
+'.qBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#FAFDFB;border:1px solid var(--bdr);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:12px}',
+'.qBar .qTag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;background:#EEF2F0;font-weight:600;font-size:11px}',
+'.qBar .qTag.low{background:var(--ebg);color:var(--err)}',
+'.ordDesk{display:none}.ordMob{display:block}',
+'@media(min-width:900px){',
+'  body{font-size:13px;line-height:1.4}',
+'  .side{width:206px;padding:14px 9px;gap:2px}',
+'  .brand{padding:4px 8px 12px;margin-bottom:6px}.brand h2{font-size:17px}',
+'  .navBtn{padding:7px 10px;font-size:12.5px;border-radius:7px;gap:8px}',
+'  .navBtn.compact{padding:6px 10px;font-size:12px}',
+'  .sideSec{padding:8px 10px 2px;font-size:9px}',
+'  .main{padding:14px 24px 56px;max-width:1380px}',
+'  .topBar{margin-bottom:12px}.topBar h1{font-size:20px}',
+'  .kpis{gap:8px;margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}',
+'  .kpi{padding:10px 12px;border-radius:10px}.kpi small{font-size:10px}.kpi b{font-size:19px}',
+'  .card{padding:12px 14px;border-radius:10px;margin-bottom:8px}',
+'  .cardHd{margin-bottom:8px}.cardHd h3{font-size:13.5px}',
+'  table{font-size:12px}th,td{padding:7px 8px}th{font-size:10px;letter-spacing:.35px}',
+'  tbody tr.clickRow{cursor:pointer}tbody tr.clickRow:hover{background:#F4F9F6}',
+'  button{padding:7px 11px;border-radius:7px;font-size:12.5px}button.sm{padding:4px 9px;font-size:11.5px}',
+'  input,select,textarea{padding:7px 10px;border-radius:7px;font-size:12.5px}',
+'  .chips{margin-bottom:8px;padding-bottom:2px}.chips button{padding:4px 10px;font-size:11.5px}',
+'  .modal{max-width:660px;border-radius:12px}.modalHd{padding:11px 16px}.modalBd{padding:14px 16px}.modalFt{padding:10px 16px}',
+'  .ordDesk{display:block}.ordMob{display:none}',
+'}',
+'@media(max-width:860px){.kpis{grid-template-columns:1fr 1fr;gap:8px}.kpi{padding:10px 11px}.kpi b{font-size:18px}.card{padding:12px}.topActs{width:100%;justify-content:flex-start}}',
+'.manItemRow{display:grid;grid-template-columns:1fr 64px 54px 86px 32px;gap:6px;align-items:center;margin-bottom:6px}',
+'@media(max-width:560px){.manItemRow{grid-template-columns:1fr 56px 48px 32px}.manItemRow input.mCol{display:none}}',
 '</style></head><body>',
 '<div id="toast"></div>',
 
 '<!-- PANTALLA DE ACCESO -->',
 '<div id="authWrap">',
 '  <div class="authCard">',
-'    <span class="authTag">Panel de gestión v24.2</span>',
+'    <span class="authTag">Panel de gestión v24.3</span>',
 '    <h1 id="authBrand">__BRAND__</h1>',
 '    <p class="muted" id="authSub">__AUTH_SUB__</p>',
 '    <form id="authForm" onsubmit="submitAuth(event)">',
@@ -5077,27 +5169,114 @@ function getAdminAppHtml_(brandName) {
 '    if(q && !(o.codigo+o.nombre+o.email+o.articulos+(o.nota_interna||"")).toLowerCase().includes(q)) return false;',
 '    return true;',
 '  });',
+'  const tq=DB.tallerQueue||{pedidosPend:0,totalMin:0,filamentos:[]};',
+'  const qBar=(tq.pedidosPend>0)?`<div class="qBar">',
+'    <span><b>🏭 Cola activa:</b> ${tq.pedidosPend} ${tq.pedidosPend===1?"pedido":"pedidos"}${tq.totalMin?" · ⏱️ "+fmtMin(tq.totalMin):""}</span>',
+'    ${(tq.filamentos||[]).slice(0,6).map(f=>{const low=f.falta>0;return `<span class="qTag ${low?"low":""}" title="${low?"Faltan "+Math.round(f.falta)+" g en stock":"Stock suficiente"}">🧵 ${esc(f.label)}: ${Math.round(f.necesarios||f.gramos||0)}g${low?" ⚠️ -"+Math.round(f.falta)+"g":""}</span>`;}).join("")}',
+'  </div>`:"";',
 '  ORD_FILTERS_CACHE=[["activos","Activos"],["tipo:A medida","✨ A medida"],["tipo:Generador","🎨 Generadores"],["todos","Todos"]].concat(DB.estados.map(e=>[e,e]));',
-'  return `<div class="topBar"><h1>Pedidos (${list.length})</h1><div class="topActs">',
-'    <button class="sm" onclick="exportOrdersCsv()">⬇️ CSV</button>',
-'    <button class="sm" onclick="reloadData()">🔄 Actualizar</button>',
-'  </div></div>',
-'  <input placeholder="🔍 Buscar por código, cliente, email, producto o nota interna…" value="${esc(ORD_Q)}" oninput="ORD_Q=this.value;render()" style="margin-bottom:10px">',
-'  <div class="chips">${ORD_FILTERS_CACHE.map(([k,l],fi)=>`<button class="${ORD_FILTER===k?"act":""}" onclick="setOrdFilter(${fi})">${esc(l)}</button>`).join("")}</div>',
-'  ${list.length?list.map(o=>{',
+'  const deskHtml=list.length?`<div class="card ordDesk" style="padding:0;overflow:hidden"><div class="tblWrap"><table>',
+'    <thead><tr><th>Código / Fecha</th><th>Cliente</th><th>Artículos</th><th>Entrega</th><th>Taller / Stock</th><th>Estado</th><th class="r">Total</th></tr></thead>',
+'    <tbody>${list.map(o=>{',
+'      const idx=DB.pedidos.indexOf(o);',
+'      const hasGift=/\\[para regalo\\]/i.test(o.articulos);',
+'      const firstLine=(o.articulos||"—").split(/\\r?\\n/)[0].slice(0,68);',
+'      const extraLines=(o.articulos||"").split(/\\r?\\n/).filter(Boolean).length-1;',
+'      return `<tr class="clickRow" onclick="openOrder(${idx})">',
+'        <td style="white-space:nowrap"><b>${esc(o.codigo||"—")}</b>${o.num_factura?"<br><span class=\'muted\' style=\'font-size:10.5px\'>📄 "+esc(o.num_factura)+"</span>":""}<br><span class="muted" style="font-size:10.5px">${esc(o.fecha)}</span></td>',
+'        <td><b>${esc(o.nombre)}</b>${o.email?"<br><span class=\'muted\' style=\'font-size:11px\'>"+esc(o.email)+"</span>":""}${o.nota_interna?"<br><span style=\'font-size:10.5px;color:#3730A3\'>🔒 "+esc(o.nota_interna.slice(0,40))+"</span>":""}</td>',
+'        <td style="max-width:290px">${esc(firstLine)}${extraLines>0?" <span class=\'muted\'>(+"+extraLines+" más)</span>":""} ${o.tipo==="A medida"?"<span class=\'pill info\'>✨</span>":""}${o.tipo==="Generador"?"<span class=\'pill info\'>🎨</span>":""}${hasGift?"<span class=\'pill warn\'>🎁</span>":""}</td>',
+'        <td class="muted" style="font-size:11.5px">${esc(o.punto_recogida&&o.punto_recogida!=="—"?o.punto_recogida:o.direccion)}</td>',
+'        <td style="white-space:nowrap;font-size:11.5px">${o.stock_desc?"<span style=\'color:var(--pri-hi)\'>🧵 Ok</span>":"<span class=\'muted\'>🧵 Pend.</span>"}${o.produccion.totalMin?"<br><span class=\'muted\'>⏱️ "+fmtMin(o.produccion.totalMin)+"</span>":""}</td>',
+'        <td><span class="pill ${estCls(o.estado)}">${esc(o.estado)}</span></td>',
+'        <td class="r" style="white-space:nowrap"><b style="color:var(--pri-hi);font-size:13.5px">${eur(o.total)}</b></td>',
+'      </tr>`;',
+'    }).join("")}</tbody></table></div></div>`:"<div class=\'card muted ordDesk\'>No hay pedidos con este filtro.</div>";',
+'  const mobHtml=`<div class="ordMob">${list.length?list.map(o=>{',
 '    const idx=DB.pedidos.indexOf(o);',
 '    const hasGift=/\\[para regalo\\]/i.test(o.articulos);',
 '    return `<div class="card" style="cursor:pointer" onclick="openOrder(${idx})">',
-'      <div class="row"><div><b>${esc(o.codigo||"—")}</b> · ${esc(o.nombre)} ${o.tipo==="A medida"?"<span class=\'pill info\'>✨ A medida</span>":(o.tipo==="Generador"?"<span class=\'pill info\'>🎨 Generador</span>":"")} ${hasGift?"<span class=\'pill warn\'>🎁 Regalo</span>":""}</div><span class="pill ${estCls(o.estado)}">${esc(o.estado)}</span></div>',
-'      <div class="muted" style="margin:4px 0 6px">${esc(o.fecha)} · ${esc(o.punto_recogida&&o.punto_recogida!=="—"?o.punto_recogida:o.direccion)}</div>',
-'      <div style="font-size:13px;white-space:pre-line;color:#273730">${esc(o.articulos.slice(0,220))}${o.articulos.length>220?"…":""}</div>',
-'      ${o.nota_interna?`<div style="margin-top:6px;font-size:12px;background:#EEF2FF;color:#3730A3;padding:4px 8px;border-radius:6px">🔒 ${esc(o.nota_interna)}</div>`:""}',
-'      <div class="row" style="margin-top:8px;padding-top:8px;border-top:1px solid #EDF2EF">',
-'        <div class="muted">${o.num_factura?"📄 "+esc(o.num_factura)+" · ":""}${o.stock_desc?"🧵 Stock ok":"🧵 Pendiente stock"}${o.produccion.totalMin?" · ⏱️ "+fmtMin(o.produccion.totalMin):""}</div>',
-'        <b style="color:var(--pri-hi);font-size:16px">${eur(o.total)}</b>',
+'      <div class="row"><div><b>${esc(o.codigo||"—")}</b> · ${esc(o.nombre)} ${o.tipo==="A medida"?"<span class=\'pill info\'>✨</span>":(o.tipo==="Generador"?"<span class=\'pill info\'>🎨</span>":"")} ${hasGift?"<span class=\'pill warn\'>🎁</span>":""}</div><span class="pill ${estCls(o.estado)}">${esc(o.estado)}</span></div>',
+'      <div class="muted" style="margin:3px 0 5px;font-size:11.5px">${esc(o.fecha)} · ${esc(o.punto_recogida&&o.punto_recogida!=="—"?o.punto_recogida:o.direccion)}</div>',
+'      <div style="font-size:12.5px;white-space:pre-line;color:#273730">${esc(o.articulos.slice(0,160))}${o.articulos.length>160?"…":""}</div>',
+'      ${o.nota_interna?`<div style="margin-top:5px;font-size:11.5px;background:#EEF2FF;color:#3730A3;padding:3px 7px;border-radius:6px">🔒 ${esc(o.nota_interna)}</div>`:""}',
+'      <div class="row" style="margin-top:7px;padding-top:7px;border-top:1px solid #EDF2EF">',
+'        <div class="muted" style="font-size:11.5px">${o.num_factura?"📄 "+esc(o.num_factura)+" · ":""}${o.stock_desc?"🧵 Stock ok":"🧵 Pendiente"}${o.produccion.totalMin?" · ⏱️ "+fmtMin(o.produccion.totalMin):""}</div>',
+'        <b style="color:var(--pri-hi);font-size:15px">${eur(o.total)}</b>',
 '      </div>',
 '    </div>`;',
-'  }).join(""):"<div class=\'card muted\'>No hay pedidos con este filtro.</div>"}`;',
+'  }).join(""):"<div class=\'card muted\'>No hay pedidos con este filtro.</div>"}</div>`;',
+'  return `<div class="topBar"><h1>Pedidos (${list.length})</h1><div class="topActs">',
+'    <button class="pri sm" onclick="openNewOrder()">+ Pedido manual</button>',
+'    <button class="sm" onclick="exportOrdersCsv()">⬇️ CSV</button>',
+'    <button class="sm" onclick="reloadData()">🔄 Actualizar</button>',
+'  </div></div>',
+'  ${qBar}',
+'  <input placeholder="🔍 Buscar por código, cliente, email, producto o nota interna…" value="${esc(ORD_Q)}" oninput="ORD_Q=this.value;render()" style="margin-bottom:8px">',
+'  <div class="chips">${ORD_FILTERS_CACHE.map(([k,l],fi)=>`<button class="${ORD_FILTER===k?"act":""}" onclick="setOrdFilter(${fi})">${esc(l)}</button>`).join("")}</div>',
+'  ${deskHtml}${mobHtml}`;',
+'}',
+'let MAN_ITEMS=[];',
+'function openNewOrder(){',
+'  const firstP=(DB.productos||[])[0];',
+'  MAN_ITEMS=firstP?[{id:firstP.id,size:"M",qty:1,color:"Único"}]:[];',
+'  const body=`<div class="infoNote">Registra aquí pedidos que te lleguen por <b>WhatsApp, Instagram, Wallapop, Vinted, Milanuncios o en persona</b>. Si eliges productos del catálogo, el precio y el filamento se calculan solos.</div>',
+'    <div class="grid2">',
+'      <div><label class="lbl" style="margin-top:0">Nombre del cliente *</label><input id="moNom" placeholder="Ej: Laura García"></div>',
+'      <div><label class="lbl" style="margin-top:0">Canal de origen</label><select id="moCan"><option>WhatsApp</option><option>Instagram</option><option>Wallapop</option><option>Vinted</option><option>Milanuncios</option><option>Presencial</option><option>Otro</option></select></div>',
+'      <div><label class="lbl">Email (opcional, para factura PDF)</label><input id="moMail" type="email" placeholder="cliente@correo.com"></div>',
+'      <div><label class="lbl">Teléfono (opcional)</label><input id="moTel" placeholder="600 000 000"></div>',
+'    </div>',
+'    <label class="lbl">Productos del catálogo (opcional)</label>',
+'    <div id="moItemsBox"></div>',
+'    <button type="button" class="sm" onclick="addManItem()">+ Añadir producto del catálogo</button>',
+'    <label class="lbl">Descripción manual (solo si es pieza a medida o distinta al catálogo)</label>',
+'    <textarea id="moArt" rows="2" placeholder="Déjalo vacío si has añadido productos arriba…"><\\/textarea>',
+'    <div class="grid3">',
+'      <div><label class="lbl">Total (€)</label><input id="moTot" type="number" step="0.01" placeholder="Auto"><span class="hint">Se rellena solo con el catálogo</span></div>',
+'      <div><label class="lbl">Estado inicial</label><select id="moEst">${DB.estados.map(e=>`<option value="${esc(e)}">${esc(e)}</option>`).join("")}</select></div>',
+'      <div><label class="lbl">Método de pago</label><select id="moPay"><option value="efectivo">Efectivo</option><option value="bizum">Bizum</option><option value="tarjeta">Tarjeta</option><option value="plataforma">App (Wallapop/Vinted)</option><option value="transferencia">Transferencia</option></select></div>',
+'    </div>',
+'    <div class="grid2">',
+'      <div><label class="lbl">Punto de recogida / entrega</label><input id="moPun" value="Kiosko Angel" placeholder="Punto o dirección"></div>',
+'      <div><label class="lbl">Nota interna (solo taller)</label><input id="moNot" placeholder="Ej: Quiere recoger el viernes"></div>',
+'    </div>',
+'    <label class="chk" style="margin-top:10px"><input type="checkbox" id="moSt"> Descontar filamento del stock al crear</label>`;',
+'  const foot=`<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="submitNewOrder()">💾 Crear pedido</button>`;',
+'  openModal("Nuevo pedido manual",body,foot);',
+'  renderManItems();',
+'}',
+'function manProdPrice(id,size){',
+'  const p=(DB.productos||[]).find(x=>x.id===id); if(!p)return 0;',
+'  const k=String(size||"M").toUpperCase();',
+'  if(k==="S")return Number(p.pvpS||p.pvpM||p.pvpL||0);',
+'  if(k==="L")return Number(p.pvpL||p.pvpM||p.pvpS||0);',
+'  return Number(p.pvpM||p.pvpS||p.pvpL||0);',
+'}',
+'function renderManItems(){',
+'  const box=document.getElementById("moItemsBox"); if(!box)return;',
+'  const prods=DB.productos||[];',
+'  box.innerHTML=MAN_ITEMS.length?MAN_ITEMS.map((it,i)=>`<div class="manItemRow">',
+'    <select onchange="MAN_ITEMS[${i}].id=this.value;syncManTotal()">${prods.map(p=>`<option value="${esc(p.id)}" ${p.id===it.id?"selected":""}>${esc(p.nombre)}</option>`).join("")}</select>',
+'    <select onchange="MAN_ITEMS[${i}].size=this.value;syncManTotal()">${["S","M","L"].map(sz=>`<option ${sz===it.size?"selected":""}>${sz}</option>`).join("")}</select>',
+'    <input type="number" min="1" value="${it.qty}" onchange="MAN_ITEMS[${i}].qty=Math.max(1,parseInt(this.value,10)||1);syncManTotal()" title="Cantidad">',
+'    <input class="mCol" value="${esc(it.color||"")}" placeholder="Color" onchange="MAN_ITEMS[${i}].color=this.value">',
+'    <button type="button" class="danger sm" onclick="MAN_ITEMS.splice(${i},1);renderManItems()">✕</button>',
+'  </div>`).join(""):"<div class=\'muted\' style=\'margin-bottom:6px\'>Sin productos de catálogo (usa la descripción manual de abajo).</div>";',
+'  syncManTotal();',
+'}',
+'function addManItem(){const firstP=(DB.productos||[])[0];if(!firstP)return;MAN_ITEMS.push({id:firstP.id,size:"M",qty:1,color:"Único"});renderManItems();}',
+'function syncManTotal(){',
+'  const el=document.getElementById("moTot"); if(!el)return;',
+'  if(!MAN_ITEMS.length)return;',
+'  const sum=MAN_ITEMS.reduce((s,it)=>s+manProdPrice(it.id,it.size)*it.qty,0);',
+'  el.value=(Math.round(sum*100)/100).toFixed(2);',
+'}',
+'function submitNewOrder(){',
+'  const nombre=val("moNom"); if(!nombre){toast("Escribe el nombre del cliente","err");return;}',
+'  const items=MAN_ITEMS.map(it=>{const p=(DB.productos||[]).find(x=>x.id===it.id);return {id:it.id,name:p?p.nombre:it.id,size:it.size,qty:it.qty,color:it.color||"Único",price:manProdPrice(it.id,it.size)};});',
+'  const payload={nombre,canal:val("moCan"),email:val("moMail"),telefono:val("moTel"),items,articulos:val("moArt"),total:val("moTot"),estado:val("moEst"),metodo_pago:val("moPay"),punto_recogida:val("moPun"),nota_interna:val("moNot"),descontarStock:chk("moSt")};',
+'  closeModal(); doAction("createOrder",payload,"Creando pedido manual…");',
 '}',
 'function exportOrdersCsv(){',
 '  downloadCsv("pedidos-"+new Date().toISOString().slice(0,10)+".csv",',
@@ -5107,52 +5286,69 @@ function getAdminAppHtml_(brandName) {
 'function openOrder(idx){',
 '  const o=DB.pedidos[idx]; if(!o)return;',
 '  const pr=o.produccion||{totalMin:0,lines:[],totales:[]};',
-'  const prodHtml=pr.lines.length?`<div style="background:#F4F7F5;border:1px solid var(--bdr);border-radius:10px;padding:12px;margin-top:12px">',
-'    <div style="font-size:11px;font-weight:800;color:var(--pri-hi);text-transform:uppercase;letter-spacing:.8px;margin-bottom:6px">🏭 Producción real (con color elegido por cliente)</div>',
-'    ${pr.lines.map(l=>`<div style="font-size:12.5px;padding:6px 0;border-bottom:1px solid #E2EAE5">',
+'  const isCustom=(o.tipo==="A medida"||o.tipo==="Generador");',
+'  const hasInv=!!o.num_factura;',
+'  const prodHtml=pr.lines.length?`<div style="background:#F4F7F5;border:1px solid var(--bdr);border-radius:10px;padding:11px;margin-top:10px">',
+'    <div style="font-size:10.5px;font-weight:800;color:var(--pri-hi);text-transform:uppercase;letter-spacing:.7px;margin-bottom:5px">🏭 Producción real (con color elegido por cliente)</div>',
+'    ${pr.lines.map(l=>`<div style="font-size:12px;padding:5px 0;border-bottom:1px solid #E2EAE5">',
 '      <b>${l.qty}× ${esc(l.name)}</b> (${esc(l.size)}${l.color?" · pedido: "+esc(l.color):""}) · ⏱️ ${fmtMin(l.durTotal)}<br>',
 '      🧵 ${l.found?(l.filamentos.map(f=>`${esc(f.label)} <b>${Math.round(f.gramos)}g</b>${f.isDynamic?(f.matched?" <span class=\'pill ok\'>🎨 cliente</span>":" <span class=\'pill warn\'>⚠️ no en stock</span>"):""}`).join(" · ")||"Sin filamentos"):"No encontrado en Productos"}',
 '    </div>`).join("")}',
-'    <div style="margin-top:8px;font-size:12.5px"><b>Total filamento:</b> ${pr.totales.map(t=>`${esc(t.label)} <b>${Math.round(t.gramos)}g</b>`).join(" · ")||"—"}<br><b>Tiempo total:</b> ${fmtMin(pr.totalMin)}</div>',
+'    <div style="margin-top:6px;font-size:12px"><b>Total filamento:</b> ${pr.totales.map(t=>`${esc(t.label)} <b>${Math.round(t.gramos)}g</b>`).join(" · ")||"—"} · <b>Tiempo:</b> ${fmtMin(pr.totalMin)}</div>',
 '  </div>`:"";',
-'  const body=`<div class="row" style="margin-bottom:10px"><div><span class="pill ${estCls(o.estado)}">${esc(o.estado)}</span> <span class="pill">${esc(o.tipo)}</span></div><b style="font-size:20px;color:var(--pri-hi)">${eur(o.total)}</b></div>',
+'  const body=`<div class="row" style="margin-bottom:8px"><div><span class="pill ${estCls(o.estado)}">${esc(o.estado)}</span> <span class="pill">${esc(o.tipo)}</span></div><b style="font-size:19px;color:var(--pri-hi)">${eur(o.total)}</b></div>',
 '    <div class="card" style="background:#FAFDFB">',
-'      <b>${esc(o.nombre)}</b><br><span class="muted">${esc(o.email)}${o.telefono?" · "+esc(o.telefono):""}</span><br>',
+'      <b>${esc(o.nombre)}</b><br><span class="muted">${esc(o.email||"Sin email")}${o.telefono?" · "+esc(o.telefono):""}</span><br>',
 '      <span class="muted">📍 ${esc(o.punto_recogida&&o.punto_recogida!=="—"?o.punto_recogida:o.direccion)} · Pago: ${esc(o.metodo_pago)}</span>',
-'      ${o.num_factura?`<div style="margin-top:4px;font-size:12px;color:var(--pri-hi)"><b>📄 Factura:</b> ${esc(o.num_factura)}</div>`:""}',
-'      ${o.stock_desc?`<div style="font-size:12px;color:var(--pri-hi)"><b>🧵 Stock descontado:</b> ${esc(o.stock_desc)}</div>`:""}',
+'      ${hasInv?`<div style="margin-top:4px;font-size:11.5px;color:var(--pri-hi)"><b>📄 Factura:</b> ${esc(o.num_factura)}</div>`:""}',
+'      ${o.stock_desc?`<div style="font-size:11.5px;color:var(--pri-hi)"><b>🧵 Stock descontado:</b> ${esc(o.stock_desc)}</div>`:""}',
 '    </div>',
-'    <label class="lbl">Artículos / descripción</label><div class="card" style="white-space:pre-line;font-size:13px">${esc(o.articulos||"—")}</div>',
+'    <label class="lbl">Artículos / descripción</label><div class="card" style="white-space:pre-line;font-size:12.5px">${esc(o.articulos||"—")}</div>',
 '    ${o.notas?`<label class="lbl">Notas del cliente</label><div class="card" style="background:var(--wbg);border-color:#FDE68A">${esc(o.notas)}</div>`:""}',
 '    ${prodHtml}',
-'    <div class="card" style="background:#F5F7FF;border-color:#C7D2FE;margin-top:12px">',
+'    <div class="card" style="background:#F5F7FF;border-color:#C7D2FE;margin-top:10px">',
 '      <div class="grid2">',
 '        <div><label class="lbl" style="margin-top:0">🔒 Nota interna (solo taller)</label><input id="ordIntNote" value="${esc(o.nota_interna||"")}" placeholder="No la ve el cliente…"></div>',
-'        <div><label class="lbl" style="margin-top:0">Total pedido (€)</label><input id="ordTotalEdit" type="number" step="0.01" value="${o.total||0}"></div>',
+'        <div><label class="lbl" style="margin-top:0">Total pedido (€) ${!isCustom||hasInv?"🔒":""}</label><div class="upRow"><input id="ordTotalEdit" type="number" step="0.01" value="${o.total||0}" ${(!isCustom||hasInv)?"disabled style=\'background:#EEF2F0;color:var(--mut)\'":""}>${(!isCustom||hasInv)?`<button type="button" class="sm" title="Desbloquear solo para ajustes excepcionales" onclick="unlockOrderTotal(${hasInv})">🔓</button>`:""}</div><span class="hint">${hasInv?"Bloqueado porque ya tiene factura emitida.":(isCustom?"Editable para fijar el presupuesto a medida.":"Bloqueado para respetar el PVP de catálogo.")}</span></div>',
 '      </div>',
-'      <button type="button" class="sm" style="margin-top:8px" onclick="saveOrderNote(${o.row})">💾 Guardar nota / precio</button>',
+'      <button type="button" class="sm" style="margin-top:8px" onclick="saveOrderNote(${o.row})">💾 Guardar nota</button>',
 '    </div>',
 '    <label class="lbl">Cambiar estado</label>',
 '    <select id="ordEst">${DB.estados.map(e=>`<option value="${esc(e)}" ${e===o.estado?"selected":""}>${esc(e)}</option>`).join("")}</select>',
-'    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">',
-'      <label class="chk"><input type="checkbox" id="ordMail" checked> Enviar correo de aviso al cliente (adjunta factura PDF si es "Pago recibido")</label>',
-'      ${!o.stock_desc?`<label class="chk"><input type="checkbox" id="ordStock"> Descontar filamento real del stock ahora</label>`:""}',
+'    <div style="display:flex;flex-direction:column;gap:6px;margin-top:9px">',
+'      <label class="chk"><input type="checkbox" id="ordMail" ${o.email?"checked":"disabled"}> Enviar correo de aviso al cliente ${o.email?"":"(sin email)"}</label>',
+'      <span class="hint" style="margin-top:-3px;margin-left:26px">Al marcar «Pago recibido» adjunta automáticamente la factura PDF numerada.</span>',
+'      ${!o.stock_desc?`<label class="chk"><input type="checkbox" id="ordStock"> Descontar filamento del stock ahora</label><span class="hint" style="margin-top:-3px;margin-left:26px">Si está activo en Ajustes, se descuenta solo al pasar a «En fabricación». Nunca se descuenta dos veces.</span>`:""}',
 '    </div>`;',
 '  const foot=`',
-'    <button class="danger sm" onclick="if(confirm(\'¿Eliminar este pedido definitivamente de la hoja Pedidos?\')){closeModal();doAction(\'deleteOrder\',{row:${o.row}},\'Eliminando pedido…\')}">🗑️ Eliminar</button>',
-'    ${o.email?`<button class="sm" onclick="replyOrderWithEmail(${idx})">📧 Responder con plantilla</button>`:""}',
+'    <button class="danger sm" onclick="confirmDeleteOrder(${o.row},${hasInv},\'${esc(o.num_factura||"")}\')">🗑️ Eliminar</button>',
+'    ${o.email?`<button class="sm" onclick="replyOrderWithEmail(${idx})">📧 Responder</button>`:""}',
 '    ${!o.stock_desc?`<button class="sm" onclick="closeModal();doAction(\'orderDeductStock\',{row:${o.row}},\'Descontando stock…\')">🧵 Descontar stock</button>`:""}',
 '    ${o.email?`<button class="sm" onclick="closeModal();doAction(\'orderSendInvoice\',{row:${o.row}},\'Generando y enviando factura PDF…\')">📄 Factura PDF</button>`:""}',
 '    <button class="pri" onclick="saveOrderStatus(${o.row})">Guardar estado</button>`;',
 '  openModal("Pedido "+(o.codigo||""),body,foot);',
 '}',
+'function unlockOrderTotal(hasInv){',
+'  const msg=hasInv?"Este pedido ya tiene factura emitida. ¿Desbloquear el total igualmente?":"El precio viene calculado del catálogo. ¿Desbloquear para un ajuste manual?";',
+'  if(!confirm(msg))return;',
+'  const el=document.getElementById("ordTotalEdit");if(el){el.disabled=false;el.style.background="#fff";el.style.color="var(--ink)";el.focus();}',
+'}',
+'function confirmDeleteOrder(row,hasInv,numFact){',
+'  const msg=hasInv?("⚠️ ATENCIÓN FISCAL: este pedido ya tiene factura ("+numFact+"). Mejor márcalo como Cancelado para no dejar huecos en la numeración. ¿Eliminarlo de todas formas?"):"¿Eliminar este pedido definitivamente de la hoja Pedidos?";',
+'  if(!confirm(msg))return;',
+'  closeModal(); doAction("deleteOrder",{row},"Eliminando pedido…");',
+'}',
 'function saveOrderNote(row){',
-'  const nota_interna=val("ordIntNote"), total=val("ordTotalEdit");',
-'  doAction("orderSaveNote",{row,nota_interna,total},"Guardando nota interna…");',
+'  const el=document.getElementById("ordTotalEdit");',
+'  const nota_interna=val("ordIntNote");',
+'  const payload={row,nota_interna};',
+'  if(el && !el.disabled) payload.total=val("ordTotalEdit");',
+'  doAction("orderSaveNote",payload,"Guardando cambios…");',
 '}',
 'function saveOrderStatus(row){',
 '  const estado=document.getElementById("ordEst").value;',
-'  const enviarCorreo=document.getElementById("ordMail").checked;',
+'  const mEl=document.getElementById("ordMail");',
+'  const enviarCorreo=mEl && !mEl.disabled ? mEl.checked : false;',
 '  const stEl=document.getElementById("ordStock");',
 '  const descontarStock=stEl?stEl.checked:false;',
 '  closeModal();',
@@ -6498,29 +6694,31 @@ function getAdminAppHtml_(brandName) {
 'function viewSettings(){',
 '  const c=DB.config;',
 '  return `<div class="topBar"><h1>Ajustes del taller</h1><button class="pri sm" onclick="saveCfg()">💾 Guardar ajustes</button></div>',
-'  <div class="card"><div class="cardHd"><h3>💶 Precios, márgenes e impuestos (hoja Config)</h3></div>',
+'  <div class="infoNote">Estos valores se usan para calcular automáticamente el <b>coste y PVP</b> de todos tus productos y packs. Si cambias alguno, pulsa después <b>Recalcular precios</b>.</div>',
+'  <div class="card"><div class="cardHd"><h3>💶 Precios, márgenes e impuestos</h3><span class="muted">Hoja Config</span></div>',
 '    <div class="grid2">',
-'      <div><label class="lbl">Coste por hora de trabajo (€)</label><input id="cfHora" type="number" step="0.1" value="${c.costoHora}"></div>',
-'      <div><label class="lbl">Embalaje por pieza (€)</label><input id="cfEmb" type="number" step="0.05" value="${c.embalaje}"></div>',
-'      <div><label class="lbl">IVA (0.21 = 21%)</label><input id="cfIva" type="number" step="0.01" value="${c.ivaRate}"></div>',
-'      <div><label class="lbl">Buffer IRPF (0.20 = 20%)</label><input id="cfIrpf" type="number" step="0.01" value="${c.bufferIRPF}"></div>',
-'      <div><label class="lbl">Modo de redondeo PVP</label><select id="cfRed">${["Exacto",".50 / .90",".90",".50","Entero"].map(r=>`<option ${r===c.redondeo?"selected":""}>${r}</option>`).join("")}</select></div>',
-'      <div><label class="lbl">Alerta stock bajo (gramos)</label><input id="cfAl" type="number" value="${c.stockAlerta}"></div>',
+'      <div><label class="lbl">Coste por hora de trabajo (€)</label><input id="cfHora" type="number" step="0.1" value="${c.costoHora}"><span class="hint">Tu tiempo manual (preparar, quitar soportes, embalar).</span></div>',
+'      <div><label class="lbl">Embalaje por pieza (€)</label><input id="cfEmb" type="number" step="0.05" value="${c.embalaje}"><span class="hint">Coste medio de bolsa, caja, etiqueta o protección.</span></div>',
+'      <div><label class="lbl">IVA (0.21 = 21 %)</label><input id="cfIva" type="number" step="0.01" value="${c.ivaRate}"><span class="hint">Impuesto incluido en el precio final al cliente.</span></div>',
+'      <div><label class="lbl">Reserva IRPF (0.20 = 20 %)</label><input id="cfIrpf" type="number" step="0.01" value="${c.bufferIRPF}"><span class="hint">Estimación que apartas de beneficio para Hacienda.</span></div>',
+'      <div><label class="lbl">Modo de redondeo PVP</label><select id="cfRed">${["Exacto",".50 / .90",".90",".50","Entero"].map(r=>`<option ${r===c.redondeo?"selected":""}>${r}</option>`).join("")}</select><span class="hint">Deja precios comerciales limpios (ej: 14,90 €).</span></div>',
+'      <div><label class="lbl">Alerta stock bajo (gramos)</label><input id="cfAl" type="number" value="${c.stockAlerta}"><span class="hint">Avisa en rojo cuando a una bobina le quede menos de esto.</span></div>',
 '    </div>',
 '  </div>',
-'  <div class="card"><div class="cardHd"><h3>📄 Facturación y stock</h3></div>',
+'  <div class="card"><div class="cardHd"><h3>📄 Facturación y control de stock</h3></div>',
 '    <div class="grid2">',
-'      <div><label class="lbl">Serie de factura (prefijo)</label><input id="cfSer" value="${esc(c.serieFactura)}"></div>',
-'      <div><label class="lbl">Siguiente nº de factura</label><input id="cfSig" type="number" min="1" value="${c.sigFactura}"></div>',
+'      <div><label class="lbl">Serie de factura (prefijo)</label><input id="cfSer" value="${esc(c.serieFactura)}"><span class="hint">Prefijo del año fiscal (ej: 2026 → 2026-0001).</span></div>',
+'      <div><label class="lbl">Siguiente nº de factura</label><input id="cfSig" type="number" min="1" value="${c.sigFactura}"><span class="hint">Aumenta solo al emitir cada factura. No dejes huecos.</span></div>',
 '    </div>',
-'    <label class="chk" style="margin-top:12px"><input type="checkbox" id="cfAutoSt" ${c.descontarStockAuto?"checked":""}> Descontar filamento del stock automáticamente al pasar un pedido a «En fabricación»</label>',
+'    <label class="chk" style="margin-top:12px"><input type="checkbox" id="cfAutoSt" ${c.descontarStockAuto?"checked":""}> Descontar filamento del stock automáticamente al pasar a «En fabricación»</label>',
+'    <span class="hint" style="margin-left:26px">Recomendado activado: evita descontar pedidos que se cancelen antes de imprimir y nunca descuenta dos veces el mismo pedido.</span>',
 '  </div>',
 '  <div class="card"><div class="cardHd"><h3>🛠️ Mantenimiento y pruebas</h3></div>',
-'    <div style="display:flex;gap:8px;flex-wrap:wrap">',
-'      <button class="sm" onclick="doAction(\'recalcAll\',{},\'Recalculando todos los productos y packs…\')">🔄 Recalcular precios</button>',
-'      <button class="sm" onclick="doAction(\'upgradeSheets\',{},\'Creando / reparando hojas v23…\')">✨ Actualizar / reparar hojas v23</button>',
-'      <button class="sm" onclick="doAction(\'refreshFinanzas\',{},\'Sincronizando Finanzas y Clientes…\')">💰 Sync Finanzas y Clientes</button>',
-'      <button class="sm" onclick="doAction(\'testGitHub\',{},\'Probando conexión GitHub…\')">🧪 Test GitHub</button>',
+'    <div class="grid2" style="gap:8px">',
+'      <div><button class="sm" style="width:100%;text-align:left" onclick="doAction(\'recalcAll\',{},\'Recalculando todos los productos y packs…\')">🔄 Recalcular precios</button><span class="hint">Aplica nuevos costes, IVA o redondeo a todo el catálogo.</span></div>',
+'      <div><button class="sm" style="width:100%;text-align:left" onclick="doAction(\'upgradeSheets\',{},\'Creando / reparando hojas…\')">✨ Revisar / reparar hojas</button><span class="hint">Crea columnas o pestañas que falten sin borrar datos.</span></div>',
+'      <div><button class="sm" style="width:100%;text-align:left" onclick="doAction(\'refreshFinanzas\',{},\'Sincronizando Finanzas y Clientes…\')">💰 Sync Finanzas y Clientes</button><span class="hint">Actualiza resúmenes mensuales y fichas de clientes.</span></div>',
+'      <div><button class="sm" style="width:100%;text-align:left" onclick="doAction(\'testGitHub\',{},\'Probando conexión GitHub…\')">🧪 Test conexión GitHub</button><span class="hint">Comprueba que la publicación automática de la web funciona.</span></div>',
 '    </div>',
 '  </div>`;',
 '}',

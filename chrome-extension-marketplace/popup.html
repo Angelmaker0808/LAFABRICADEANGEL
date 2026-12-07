@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Estudio Terra · Autorrelleno</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="hd">
+    <div>
+      <small>KIT MARKETPLACE · MODO SEGURO</small>
+      <h1>Estudio Terra</h1>
+    </div>
+    <span class="ver">v1.0</span>
+  </header>
+
+  <main class="wrap">
+    <label class="drop" id="dropZone">
+      <input type="file" id="fileInput" accept=".json,application/json">
+      <strong id="dropTitle">📂 Cargar JSON del producto</strong>
+      <span id="dropSub">El archivo que descargas con «⬇️ JSON autorrelleno» en tu mini-app (o arrástralo aquí)</span>
+    </label>
+
+    <div class="pasteRow">
+      <button type="button" class="linkBtn" id="togglePaste">📋 Pegar JSON manualmente</button>
+      <button type="button" class="linkBtn danger" id="clearBtn" hidden>Limpiar</button>
+    </div>
+
+    <div id="pasteBox" class="pasteBox" hidden>
+      <textarea id="pasteInput" rows="3" placeholder='Pega aquí el contenido del JSON…'></textarea>
+      <button type="button" class="sm pri" id="applyPaste">Cargar texto JSON</button>
+    </div>
+
+    <section id="prodForm" hidden>
+      <div class="metaBar">
+        <span id="metaName">—</span>
+        <span id="metaFoto" class="fotoTag"></span>
+      </div>
+
+      <div class="grid2">
+        <div class="span2">
+          <label class="lbl" for="fTitle">Título</label>
+          <input id="fTitle" type="text">
+        </div>
+        <div>
+          <label class="lbl" for="fPrice">Precio (€)</label>
+          <input id="fPrice" type="number" step="0.1" min="0">
+        </div>
+        <div>
+          <label class="lbl" for="fCat">Categoría (ref.)</label>
+          <input id="fCat" type="text" readonly class="ro">
+        </div>
+      </div>
+
+      <label class="lbl" for="fDesc">Descripción</label>
+      <textarea id="fDesc" rows="4"></textarea>
+
+      <label class="lbl" for="fTags">Etiquetas / Hashtags</label>
+      <input id="fTags" type="text">
+
+      <label class="chk">
+        <input type="checkbox" id="fAppendTags" checked>
+        Añadir etiquetas al final de la descripción
+      </label>
+
+      <div class="secLbl">¿Dónde abrir y autorrellenar?</div>
+      <div class="plats">
+        <label class="plat"><input type="checkbox" value="wallapop" checked><span>🟢 Wallapop</span></label>
+        <label class="plat"><input type="checkbox" value="vinted" checked><span>🔵 Vinted</span></label>
+        <label class="plat"><input type="checkbox" value="milanuncios" checked><span>🟡 Milanuncios</span></label>
+        <label class="plat"><input type="checkbox" value="etsy"><span>🟠 Etsy</span></label>
+        <label class="plat"><input type="checkbox" value="ebay"><span>🟣 eBay</span></label>
+      </div>
+
+      <div class="acts">
+        <button type="button" class="pri big" id="openAllBtn">🚀 Abrir y autorrellenar</button>
+        <button type="button" class="sec" id="fillCurrentBtn">✨ Rellenar solo esta pestaña</button>
+      </div>
+
+      <p class="note">🛡️ <b>Sin riesgo de baneo:</b> la extensión solo rellena los campos en tu navegador. Tú subes la foto, revisas y pulsas <b>Publicar</b> a mano.</p>
+    </section>
+
+    <div id="status" class="status" hidden></div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

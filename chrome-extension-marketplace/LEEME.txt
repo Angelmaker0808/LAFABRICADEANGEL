@@ -1,0 +1,30 @@
+ESTUDIO TERRA · EXTENSIÓN DE AUTORRELLENO MARKETPLACE (v1.0)
+============================================================
+
+Instálala en Chrome / Edge / Brave en 30 segundos:
+
+1. Abre Chrome y escribe en la barra de direcciones:
+   chrome://extensions
+
+2. Activa el interruptor "Modo de desarrollador" (arriba a la derecha).
+
+3. Pulsa "Cargar descomprimida" (arriba a la izquierda) y elige esta carpeta:
+   chrome-extension-marketplace
+
+4. (Opcional) Pulsa el icono del puzle arriba en Chrome y fija la extensión
+   con la chincheta para tenerla siempre a mano.
+
+CÓMO USARLA:
+- En tu Mini-App de gestión, abre cualquier producto → pulsa 📣 (Kit Marketplace)
+  → pulsa "⬇️ JSON autorrelleno".
+- Haz clic en el icono de la extensión, carga o arrastra ese archivo JSON.
+- Marca las webs donde quieras publicarlo (Wallapop, Vinted, Milanuncios, etc.)
+  y pulsa "🚀 Abrir y autorrellenar".
+- En cada pestaña aparecerá una barrita verde abajo a la derecha: si la web te
+  pide elegir categoría primero (pasa a veces en Milanuncios), elígela y pulsa
+  "🔄 Re-rellenar".
+- Sube la foto de tu producto, revisa que todo esté bien y pulsa Publicar tú.
+
+SEGURIDAD:
+- No se conecta a ningún servidor externo ni guarda contraseñas.
+- Nunca pulsa "Publicar" por sí sola para mantener tus cuentas 100% seguras.

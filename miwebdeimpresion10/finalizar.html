@@ -3,7 +3,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css"></head><body data-page="finalizar"><div id="top"></div><main>
-<div class="container"><div class="page-head"><h1>Confirmar reserva</h1><p>Elige cómo quieres recibirlo y cómo pagar.</p></div>
+<div class="container"><div class="page-head"><h1>Confirmar reserva</h1><p>Revisa tus productos, elige punto de recogida y confirma sin pagar ahora.</p></div>
+<div class="cart-steps" aria-label="Pasos del pedido">
+  <a href="carrito.html" class="done"><b>✓</b> Tu cesta</a>
+  <i></i>
+  <span class="on"><b>2</b> Datos y recogida</span>
+  <i></i>
+  <span><b>3</b> Confirmación</span>
+</div>
 <div class="cw" id="checkout">
 <form id="form" name="reservas-3d" method="POST" data-netlify="true" netlify-honeypot="bot-field" class="form">
 <input type="hidden" name="form-name" value="reservas-3d">
@@ -62,12 +69,12 @@
 <button class="btn big accent" id="send">Confirmar reserva</button>
 </form>
 <aside class="summary">
-  <h2>Resumen</h2>
+  <h2>Tu pedido</h2>
   <div id="sum"></div>
 </aside>
 </div>
 <div class="donebox" id="done" hidden><div class="ok">✓</div><h1>¡Reserva recibida!</h1><p id="done-msg">Hemos recibido tu solicitud. Te responderemos a tu correo.</p>
-<p>Tu número de pedido</p><div class="codebox" id="code"></div><button class="btn ghost" id="copy">Copiar código</button> <a class="btn" id="track" href="seguimiento.html">Ver estado del pedido</a></div>
+<p>Tu número de pedido</p><div class="codebox" id="code"></div><button class="btn ghost" id="copy">Copiar código</button> <a class="btn" id="track" href="seguimiento.html">Ver estado del pedido</a> <a class="btn ghost" href="contacto.html">¿Alguna duda? Contactar</a></div>
 </div>
 </main><div id="bottom"></div>
 
@@ -123,39 +130,6 @@ puntoPills.forEach(p => p.addEventListener('click', () => {
 // selección por defecto
 document.querySelector('[data-punto="Kiosko Angel"]').click();
 
-// ---------- Desglose IVA en el resumen ----------
-// Se ejecuta tras rellenar el carrito desde app.js/backend.js.
-// Añadimos una línea desglosada al aside #sum si no existe.
-function renderIvaBreakdown() {
-  const sum = document.getElementById('sum');
-  if (!sum || sum.dataset.ivaDone) return;
-  // Busca el total
-  const totals = sum.querySelectorAll('p, .tot');
-  let total = 0;
-  sum.querySelectorAll('p').forEach(p => {
-    if (/total/i.test(p.textContent)) {
-      const m = p.textContent.match(/([\d.,]+)\s*€/);
-      if (m) total = parseFloat(m[1].replace(/\./g,'').replace(',','.'));
-    }
-  });
-  if (!total) return;
-  const base = total / 1.21;
-  const iva = total - base;
-  const fmt = n => n.toFixed(2).replace('.', ',') + ' €';
-  const div = document.createElement('div');
-  div.style.cssText = 'border-top:1px dashed var(--line);margin-top:.6rem;padding-top:.6rem;font-size:.78rem;color:var(--muted);line-height:1.6';
-  div.innerHTML =
-    '<p style="display:flex;justify-content:space-between;margin:.15rem 0"><span>Base imponible</span><span>' + fmt(base) + '</span></p>' +
-    '<p style="display:flex;justify-content:space-between;margin:.15rem 0"><span>IVA (21%)</span><span>' + fmt(iva) + '</span></p>' +
-    '<p style="display:flex;justify-content:space-between;margin:.15rem 0;font-weight:600;color:var(--ink)"><span>Total (IVA incl.)</span><span>' + fmt(total) + '</span></p>';
-  sum.appendChild(div);
-  sum.dataset.ivaDone = '1';
-}
-// reintenta hasta que el carrito se haya renderizado
-const ivaTimer = setInterval(() => {
-  const sum = document.getElementById('sum');
-  if (sum && sum.children.length > 0) { renderIvaBreakdown(); clearInterval(ivaTimer); }
-}, 300);
-setTimeout(() => clearInterval(ivaTimer), 8000);
+// El desglose de IVA se renderiza directamente en app.js dentro de #sum.
 </script>
 <script src="backend.js"></script><script src="packs.js"></script><script src="app.js"></script></body></html>

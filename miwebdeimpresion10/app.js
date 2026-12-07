@@ -797,23 +797,62 @@ if (pg === 'personalizado') {
 if (pg === 'carrito') {
   const draw = () => {
     const lines = $('#lines');
-    if (lines) lines.innerHTML = cart.length ? cart.map((i, n) => { 
+    if (lines) lines.innerHTML = cart.length ? `
+      <div class="cart-steps" aria-label="Pasos del pedido">
+        <span class="on"><b>1</b> Tu cesta</span>
+        <i></i>
+        <span><b>2</b> Datos y recogida</span>
+        <i></i>
+        <span><b>3</b> Confirmación</span>
+      </div>
+      <div class="cart-list">` + cart.map((i, n) => {
       const p = byId(i.id) || genAsProduct(i.id) || { id: i.id, name: i.name, emoji: '◌' };
-      return `<div class="line"><div class="img">${pic(p)}</div><div><strong>${esc(i.name)}</strong><small>${esc(i.color)} · ${esc(i.size)} · ${eur(i.price)}</small>${i.notes ? `<small>Notas: ${esc(i.notes)}</small>` : ''}${i.files && i.files.length ? `<small>Imágenes: ${esc(i.files.join(', '))}</small>` : ''}
-      <div style="margin-top:8px"><span class="qty"><button data-a="-" data-n="${n}" aria-label="Menos">−</button><span>${i.qty}</span><button data-a="+" data-n="${n}" aria-label="Más">+</button></span><button class="rm" data-a="x" data-n="${n}">Eliminar</button></div></div><div class="sub">${eur(i.price * i.qty)}</div></div>`; 
-    }).join('') : '<div class="empty">Tu cesta está vacía. <a href="catalogo.html" style="text-decoration:underline">Ver el catálogo</a></div>';
-    
-    const t = total(); 
+      const href = p && p.esGenerador ? `generadores.html?id=${encodeURIComponent(i.id)}` : `producto.html?id=${encodeURIComponent(i.id)}`;
+      return `<div class="line">
+        <a class="img" href="${href}" aria-label="${esc(i.name)}">${pic(p)}</a>
+        <div class="line-info">
+          <div class="line-top">
+            <a class="line-name" href="${href}">${esc(i.name)}</a>
+            <div class="sub">${eur(i.price * i.qty)}</div>
+          </div>
+          <div class="line-tags">
+            ${i.color ? `<span>Color: <b>${esc(i.color)}</b></span>` : ''}
+            ${i.size ? `<span>Talla: <b>${esc(i.size)}</b></span>` : ''}
+            <span>${eur(i.price)} / ud.</span>
+          </div>
+          ${i.notes ? `<small class="line-note">📝 ${esc(i.notes)}</small>` : ''}
+          ${i.files && i.files.length ? `<small class="line-note">🖼️ Adjuntos: ${esc(i.files.join(', '))}</small>` : ''}
+          <div class="line-acts">
+            <span class="qty"><button data-a="-" data-n="${n}" aria-label="Menos">−</button><span>${i.qty}</span><button data-a="+" data-n="${n}" aria-label="Más">+</button></span>
+            <button class="rm" data-a="x" data-n="${n}">Eliminar</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('') + '</div>' : '<div class="empty">Tu cesta está vacía. <a href="catalogo.html" style="text-decoration:underline">Ver el catálogo</a></div>';
+
+    const t = total();
+    const base = t / 1.21;
+    const iva = t - base;
     const sum = $('#sum');
     if (sum) sum.innerHTML = cart.length ? `
-      <p><span>Artículos</span><span>${count()}</span></p>
-      <p class="tot"><span>Total estimado</span><span>${eur(t)}</span></p>
-      <div class="notice" style="background:#D1FAE5; border-left:4px solid #059669; color:#065F46; padding:12px; border-radius:4px; margin-bottom:12px">
-        📍 <b>Envío gratis:</b> la entrega se hace en el punto de recogida que elijas.
+      <h2>Resumen del pedido</h2>
+      <p><span>Artículos (${count()})</span><span>${eur(t)}</span></p>
+      <p><span>Envío (recogida en punto)</span><span style="color:#065F46;font-weight:600">Gratis</span></p>
+      <div class="sum-iva">
+        <p><span>Base imponible</span><span>${eur(base)}</span></p>
+        <p><span>IVA incluido (21 %)</span><span>${eur(iva)}</span></p>
       </div>
-      <div class="notice">No se realizará ningún cobro ahora. Al procesar la reserva recibiremos tu pedido, revisaremos los detalles y te enviaremos un enlace de pago seguro por correo.</div>
-      <a class="btn big block accent" href="finalizar.html">Procesar reserva</a>
-      <p style="justify-content:center;margin-top:12px"><a href="catalogo.html" style="text-decoration:underline">Seguir comprando</a></p>` : '';
+      <p class="tot"><span>Total estimado</span><span>${eur(t)}</span></p>
+      <div class="notice notice-ok">
+        📍 <b>Envío gratis:</b> recogida en el punto que elijas en el siguiente paso.
+      </div>
+      <div class="notice">No se realiza ningún cobro ahora. Revisaremos tu reserva y te confirmaremos todo por correo.</div>
+      <a class="btn big block accent" href="finalizar.html">Procesar reserva →</a>
+      <p class="sum-back"><a href="catalogo.html">← Seguir comprando</a></p>
+      <div class="sum-help">
+        <div><b>¿Tienes alguna duda o problema?</b><span>Te ayudamos con colores, tamaños o pedidos especiales.</span></div>
+        <a class="btn ghost sm-btn" href="contacto.html">Contactar</a>
+      </div>` : '';
   };
   const linesEl = $('#lines');
   if (linesEl) linesEl.onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = cart[b.dataset.n]; if (b.dataset.a === '+') i.qty++; if (b.dataset.a === '-') i.qty--; if (b.dataset.a === 'x' || i.qty < 1) cart.splice(b.dataset.n, 1); saveCart(); draw(); };
@@ -824,8 +863,42 @@ if (pg === 'finalizar') {
   const checkout = $('#checkout');
   if (!cart.length && checkout) checkout.innerHTML = '<div class="empty">Tu cesta está vacía. <a href="catalogo.html" style="text-decoration:underline">Ir al catálogo</a></div>';
   else if (checkout) {
+    const t = total();
+    const base = t / 1.21;
+    const iva = t - base;
     const sum = $('#sum');
-    if (sum) sum.innerHTML = cart.map(i => `<p><span>${i.qty} × ${esc(i.name)}<br><small class="muted">${esc(i.color)} · ${esc(i.size)}</small></span><span>${eur(i.price * i.qty)}</span></p>`).join('') + `<p class="tot"><span>Total estimado</span><span>${eur(total())}</span></p><p style="color:#065F46;font-weight:600">📍 Envío gratis · recogida en punto</p>`;
+    if (sum) sum.innerHTML = `
+      <div class="sum-items">
+        ${cart.map(i => {
+          const p = byId(i.id) || genAsProduct(i.id) || { id: i.id, name: i.name, emoji: '◌' };
+          return `<div class="sum-item">
+            <div class="sum-thumb">${pic(p)}<em class="sum-qty">${i.qty}</em></div>
+            <div class="sum-meta">
+              <b>${esc(i.name)}</b>
+              <small>${[i.color, i.size].filter(Boolean).map(esc).join(' · ')} · ${eur(i.price)}/ud.</small>
+              ${i.notes ? `<small class="sum-note">📝 ${esc(i.notes)}</small>` : ''}
+              ${i.files && i.files.length ? `<small class="sum-note">🖼️ ${esc(i.files.join(', '))}</small>` : ''}
+            </div>
+            <div class="sum-price">${eur(i.price * i.qty)}</div>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="sum-edit-row">
+        <span class="muted">${count()} ${count() === 1 ? 'artículo' : 'artículos'}</span>
+        <a href="carrito.html">✎ Editar cesta</a>
+      </div>
+      <p><span>Envío (recogida en punto)</span><span style="color:#065F46;font-weight:600">Gratis</span></p>
+      <div class="sum-iva">
+        <p><span>Base imponible</span><span>${eur(base)}</span></p>
+        <p><span>IVA incluido (21 %)</span><span>${eur(iva)}</span></p>
+      </div>
+      <p class="tot"><span>Total estimado</span><span>${eur(t)}</span></p>
+      <div class="notice notice-ok" style="margin:.7rem 0 0">📍 <b>Sin cobro ahora:</b> recibirás confirmación y seguimiento por correo.</div>
+      <div class="sum-help">
+        <div><b>¿Algún problema con tu reserva?</b><span>Escríbenos y lo revisamos contigo.</span></div>
+        <a class="btn ghost sm-btn" href="contacto.html">Contactar</a>
+      </div>`;
+    sum && (sum.dataset.ivaDone = '1');
     
     const form = $('#form');
     if (form) form.addEventListener('submit', async e => {
