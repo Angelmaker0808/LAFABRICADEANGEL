@@ -9,10 +9,7 @@
 const TRABAJOS_A_MEDIDA = [
   { img: 'img/a-medida-1.jpg', titulo: 'Título del trabajo 1', texto: 'Una frase sobre este encargo.' },
   { img: 'img/a-medida-2.jpg', titulo: 'Título del trabajo 2', texto: '' },
-  { img: 'img/a-medida-3.jpg', titulo: 'Título del trabajo 3', texto: '' },
-  { img: 'img/a-medida-4.jpg', titulo: 'Título del trabajo 4', texto: '' },
-  { img: 'img/a-medida-5.jpg', titulo: 'Título del trabajo 5', texto: '' },
-  { img: 'img/a-medida-6.jpg', titulo: 'Título del trabajo 6', texto: '' }
+  { img: 'img/a-medida-3.jpg', titulo: 'Título del trabajo 3', texto: '' }
 ];
 // AUTO-TRABAJOS-END
 
@@ -23,20 +20,16 @@ const CASOS_EXITO = [
   {
     id: 'virgen-medalla',
     titulo: 'Diseño de una Virgen para una medalla grande',
-    fecha: '',                              // ej. 'Diciembre 2026'
-    portada: 'img/caso-virgen-medalla.jpg', // foto principal
-    resumen: '',                            // 1-2 frases que resuman el caso
-    material: '',                           // ej. 'PLA+ blanco'
-    medidas: '',                            // ej. '12 cm de alto'
-    plazo: '',                              // ej. '5 días'
-    encargo: '',                            // qué te pidió el cliente
-    proceso: '',                            // cómo la diseñaste y fabricaste
-    resultado: '',                          // cómo quedó y qué dijo el cliente
-    fotos: [                                // fotos extra del proceso/resultado
-      'img/caso-virgen-medalla-1.jpg',
-      'img/caso-virgen-medalla-2.jpg',
-      'img/caso-virgen-medalla-3.jpg'
-    ]
+    fecha: '',
+    portada: 'img/caso-virgen-medalla.jpg',
+    resumen: '',
+    material: '',
+    medidas: '',
+    plazo: '',
+    encargo: '',
+    proceso: '',
+    resultado: '',
+    fotos: ['img/caso-virgen-medalla-1.jpg', 'img/caso-virgen-medalla-2.jpg', 'img/caso-virgen-medalla-3.jpg']
   }
 ];
 // AUTO-CASOS-END
