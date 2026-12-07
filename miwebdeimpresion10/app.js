@@ -4,7 +4,8 @@ const SITE = { name: 'Estudio Terra', email: 'hola@estudioterra.com',
   announce: [['Envío gratis siempre', 'Recogida en tu punto de entrega'], ['Encarga antes del 15/12', 'Y llega a tiempo a Navidad'], ['Reserva sin pagar ahora', 'Te enviamos el enlace de pago al revisar tu pedido']] };
 const HERO = ['Cuenco-de-Papa-Noel', 'Bola-de-Stich', 'Casa-Navideña-Kit'];
 const XMAS_IDS = [];
-const HOME_CATS = ['miniaturas', 'llaveros', 'decoracion', 'personalizable'];
+const COLLECTIONS = [{"id":"navidad","eyebrow":"🎄 Colección Navidad","title":"Regalos para esta Navidad","lead":"Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.","cat":"navidad","ids":[],"btnText":"Ver la colección →","color":"#0C1F19"}];
+const HOME_CATS = ['navidad', 'packs', 'decoracion', 'llaveros'];
 const HOME_TEXTS = {
   heroTitle: 'Impresión 3D\nhecha para ti',
   heroLead: 'Regalos y piezas únicas bajo demanda. Personaliza y reserva sin pagar ahora.',
@@ -154,13 +155,13 @@ PRODUCTS.forEach(p => (p.sizes || []).forEach(s => {
 // AUTO-GUIDES-START
 const GUIDES = [
   { id: 'litofania', tag: 'Litofanías', title: 'Cómo elegir la foto perfecta para tu litofanía', intro: 'Una litofanía convierte una foto en relieve que se ve al trasluz. El resultado depende mucho de la imagen de partida.',
-    points: ['Elige fotos con buen contraste entre luces y sombras.', 'Los retratos de cerca y con fondo sencillo funcionan mejor que las escenas llenas de detalle.', 'Evita fotos borrosas, muy oscuras o con mucho grano: en relieve se notan más.', 'Envíanos el archivo original, el de mayor tamaño que tengas, no una captura de WhatsApp.', 'Necesitará una luz detrás: una lámpara o una base iluminada cambian mucho el resultado.'] },
-  { id: 'materiales', tag: 'Materiales', title: 'Material y acabado: cómo elegir', intro: 'Cada material se comporta distinto. Esta es una orientación general; si dudas, escríbelo en las notas y te recomendamos.',
-    points: ['PLA: el más habitual en decoración. Rígido y con buen acabado, pero se deforma con calor (no lo dejes en un coche al sol).', 'PETG: más resistente a golpes y humedad, buena opción para piezas de uso diario.', 'Resina: permite más detalle en miniaturas y figuras pequeñas, pero es más frágil.', 'Los acabados mates disimulan mejor las líneas de capa que los brillantes.'] },
+    points: ['Elige fotos con buen contraste entre luces y sombras.', 'Los retratos de cerca y con fondo sencillo funcionan mejor.', 'Evita fotos borrosas o muy oscuras.', 'Envíanos el archivo original, no una captura de WhatsApp.', 'Necesitará una luz detrás para lucir al máximo.'] },
+  { id: 'materiales', tag: 'Materiales', title: 'Material y acabado: cómo elegir', intro: 'Cada material se comporta distinto. Si dudas, escríbelo en las notas y te recomendamos.',
+    points: ['PLA: el más habitual en decoración, rígido y con buen acabado.', 'PETG: más resistente a golpes y humedad para uso diario.', 'Resina: más detalle en miniaturas pequeñas, pero más frágil.', 'Los acabados mates disimulan mejor las líneas de capa.'] },
   { id: 'cuidado', tag: 'Cuidado', title: 'Cómo cuidar tus piezas impresas en 3D', intro: 'Con unos mínimos cuidados una pieza impresa dura años.',
-    points: ['Límpiala con un paño suave, seco o ligeramente húmedo; para el polvo del relieve, una brocha suave.', 'No uses lavavajillas ni agua caliente.', 'Mantenla lejos de radiadores y del sol directo prolongado.', 'Las partes finas (antenas, alas, detalles) no están pensadas para soportar peso ni tirones.'] },
+    points: ['Límpiala con un paño suave seco o ligeramente húmedo.', 'No uses lavavajillas ni agua caliente.', 'Mantenla lejos de radiadores y del sol directo prolongado.', 'Evita golpes o tirones en partes finas.'] },
   { id: 'a-medida', tag: 'A medida', title: 'Cómo preparar tu pedido a medida', intro: 'Cuanta más información nos des, más rápido y mejor te podemos proponer una pieza.',
-    points: ['Cuéntanos para qué la quieres y dónde va a estar (interior, exterior, si soportará peso).', 'Indica las medidas reales que necesitas, aunque sean aproximadas.', 'Adjunta fotos, bocetos o referencias, aunque estén dibujadas a mano.', 'Si lleva texto, escríbelo exactamente como lo quieres.', 'Dinos colores y tu presupuesto orientativo: te responderemos con una propuesta.'] }
+    points: ['Cuéntanos para qué la quieres y dónde va a estar.', 'Indica medidas aproximadas.', 'Adjunta fotos, bocetos o referencias.', 'Si lleva texto, escríbelo exactamente como lo quieres.', 'Dinos colores y presupuesto orientativo.'] }
 ];
 // AUTO-GUIDES-END
 
