@@ -300,13 +300,39 @@ if (pg === 'home') {
   const feat = $('#feat');
   if (feat) feat.innerHTML = HERO.map(byId).filter(Boolean).map(card).join('');
   
-  const customXmas = (typeof XMAS_IDS !== 'undefined' && Array.isArray(XMAS_IDS) && XMAS_IDS.length)
-    ? XMAS_IDS.map(byId).filter(Boolean).slice(0, 3) : [];
-  const xmasList = customXmas.length ? customXmas : PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3);
-  // "Últimos trabajos" ignora lo que ya se ve arriba (Destacados y Colección) para que no se repitan las fotos
-  const yaMostrados = new Set([...HERO, ...xmasList.map(p => p.id)]);
-  const xmas = $('#xmas-cards');
-  if (xmas) xmas.innerHTML = xmasList.map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('');
+  const yaMostrados = new Set([...HERO]);
+  const colSec = $('#navidad');
+  if (typeof COLLECTIONS !== 'undefined' && Array.isArray(COLLECTIONS)) {
+    if (!COLLECTIONS.length) {
+      if (colSec) colSec.style.display = 'none';
+    } else if (colSec) {
+      colSec.style.display = '';
+      colSec.innerHTML = COLLECTIONS.map((col, ci) => {
+        const picked = Array.isArray(col.ids) && col.ids.length
+          ? col.ids.map(byId).filter(Boolean).slice(0, 3) : [];
+        const list = picked.length
+          ? picked
+          : (col.cat ? PRODUCTS.filter(p => p.cat === col.cat || p.cat2 === col.cat).slice(0, 3) : []);
+        list.forEach(p => yaMostrados.add(p.id));
+        const href = col.cat ? `catalogo.html?cat=${encodeURIComponent(col.cat)}` : 'catalogo.html';
+        const bg = /^#[0-9a-fA-F]{6}$/.test(col.color || '')
+          ? ` style="background:linear-gradient(145deg,${col.color} 0%,${col.color}dd 100%)${ci > 0 ? ';margin-top:20px' : ''}"`
+          : (ci > 0 ? ' style="margin-top:20px"' : '');
+        const cardsHtml = list.length
+          ? `<div class="xmas-cards">${list.map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('')}</div>`
+          : '';
+        return `<div class="xmas"${bg}>${col.eyebrow ? `<span class="eyebrow">${esc(col.eyebrow)}</span>` : ''}<h2>${esc(col.title || '').replace(/\n/g, '<br>')}</h2>${col.lead ? `<p>${esc(col.lead)}</p>` : ''}${cardsHtml}<a class="btn white block" href="${href}">${esc(col.btnText || 'Ver la colección →')}</a></div>`;
+      }).join('');
+    }
+  } else {
+    const customXmas = (typeof XMAS_IDS !== 'undefined' && Array.isArray(XMAS_IDS) && XMAS_IDS.length)
+      ? XMAS_IDS.map(byId).filter(Boolean).slice(0, 3) : [];
+    const xmasList = customXmas.length ? customXmas : PRODUCTS.filter(p => p.cat === 'navidad').slice(0, 3);
+    // "Últimos trabajos" ignora lo que ya se ve arriba (Destacados y Colección) para que no se repitan las fotos
+    xmasList.forEach(p => yaMostrados.add(p.id));
+    const xmas = $('#xmas-cards');
+    if (xmas) xmas.innerHTML = xmasList.map(p => `<a class="mini" href="producto.html?id=${p.id}"><div class="mc-img">${pic(p)}</div><div class="mc-name">${esc(p.name)}</div><div class="mc-price">Desde ${eur(p.price)}</div></a>`).join('');
+  }
   
   $$('[data-promo]').forEach(el => { const id = el.dataset.promo, m = PROMOS[id]; if(m) el.innerHTML = `<a class="promo" data-tone="${m.tone}" href="generadores.html?id=${id}"><div class="pm-img"><img src="img/promo-${id}.jpg" alt="" data-e="${m.emoji}" loading="lazy" onerror="phFix(this)"></div><div class="pm-txt"><em class="pm-kicker">Generador 3D</em><b>${m.title}</b><span>${m.text}</span></div><span class="pm-go" aria-hidden="true">→</span></a>`; });
   

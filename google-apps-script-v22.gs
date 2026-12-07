@@ -50,6 +50,7 @@ const GALERIA_SHEET = 'GaleriaMedida';
 const PLANTILLAS_SHEET = 'PlantillasCorreo';
 const MERMAS_SHEET = 'Mermas';
 const INVENTARIO_SHEET = 'InventariosStock';
+const COLECCIONES_SHEET = 'Colecciones';
 const DASH_SHEET = 'Dashboard';
 const MAX = 5000;
 
@@ -85,6 +86,7 @@ const TAB_COLORS = {
   [GASTOS_SHEET]: '#CA8A04',
   [FINANZAS_SHEET]: '#EAB308',
   [INICIO_SHEET]: '#64748B',
+  [COLECCIONES_SHEET]: '#EC4899',
   [GUIAS_SHEET]: '#64748B',
   [CASOS_SHEET]: '#475569',
   [GALERIA_SHEET]: '#475569',
@@ -2244,6 +2246,32 @@ function actualizarHojasSinBorrar_(silent) {
   }
   inv.setTabColor(TAB_COLORS[INVENTARIO_SHEET]);
 
+  // 15. Colecciones (temporadas autogestionables: activar/desactivar sin borrar)
+  let colSh = ss.getSheetByName(COLECCIONES_SHEET);
+  if (!colSh) {
+    colSh = ss.insertSheet(COLECCIONES_SHEET);
+    colSh.getRange('A1:I1').setValues([['ID', 'Etiqueta', 'Título', 'Subtítulo', 'Categoría', 'Productos (IDs coma)', 'Texto botón', 'Color fondo', 'Activa']])
+      .setFontWeight('bold').setBackground(THEME.dark).setFontColor('#FFFFFF').setVerticalAlignment('middle');
+    colSh.setFrozenRows(1);
+    const im = getInicioMap();
+    const seedIds = [im['navidad_prod_1'], im['navidad_prod_2'], im['navidad_prod_3']].filter(Boolean).join(', ');
+    colSh.getRange('A2:I2').setValues([[
+      'navidad',
+      im['navidad_etiqueta'] || '🎄 Colección Navidad',
+      im['navidad_titulo'] || 'Regalos para esta Navidad',
+      im['navidad_subtitulo'] || 'Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.',
+      'navidad',
+      seedIds,
+      'Ver la colección →',
+      '#0C1F19',
+      true
+    ]]);
+    colSh.getRange('I2:I100').insertCheckboxes();
+    [120, 175, 220, 280, 125, 220, 155, 105, 72].forEach((w, i) => colSh.setColumnWidth(i + 1, w));
+    creadas.push(COLECCIONES_SHEET);
+  }
+  colSh.setTabColor(TAB_COLORS[COLECCIONES_SHEET]);
+
   // Colores de pestañas secundarias
   [CLIENTES_SHEET, NOTIF_SHEET, FINANZAS_SHEET].forEach(n => {
     const s = ss.getSheetByName(n);
@@ -2648,6 +2676,35 @@ function sincronizarInicioYGuias_(silent) {
   return 'Actualizado: ' + done.join(' y ') + '.';
 }
 
+function readCollectionsSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(COLECCIONES_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const vals = sh.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    const r = vals[i];
+    const id = str(r[0]);
+    const titulo = str(r[2]);
+    if (!id && !titulo) continue;
+    const activa = r[8] === true || /^s[ií]|^true|^1|^x$/i.test(str(r[8]));
+    out.push({
+      row: i + 1,
+      id: id || slugify(titulo) || ('col-' + (i + 1)),
+      etiqueta: str(r[1]),
+      titulo,
+      subtitulo: str(r[3]),
+      cat: str(r[4]),
+      ids: splitCommas(str(r[5])),
+      idsText: str(r[5]),
+      btnText: str(r[6]) || 'Ver la colección →',
+      color: /^#[0-9a-fA-F]{6}$/.test(str(r[7])) ? str(r[7]) : '#0C1F19',
+      activa
+    });
+  }
+  return out;
+}
+
 function generateHomeJS_() {
   const m = getInicioMap();
   const nombre = m['marca_nombre'] || EMPRESA_DEFAULT.nombre;
@@ -2659,20 +2716,52 @@ function generateHomeJS_() {
   }
   if (!ann.length) ann.push(`['Envío gratis siempre', 'Recogida en tu punto de entrega']`);
   const hero = [m['mas_pedidos_1'], m['mas_pedidos_2'], m['mas_pedidos_3']].filter(Boolean);
-  const xmas = [m['navidad_prod_1'], m['navidad_prod_2'], m['navidad_prod_3']].filter(Boolean);
+  const legacyXmas = [m['navidad_prod_1'], m['navidad_prod_2'], m['navidad_prod_3']].filter(Boolean);
   const cats = splitCommas(m['inicio_cats'] || 'navidad, packs, decoracion, llaveros');
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const hasColSheet = !!ss.getSheetByName(COLECCIONES_SHEET);
+  let activeCols = [];
+  if (hasColSheet) {
+    activeCols = readCollectionsSheet_().filter(c => c.activa).map(c => ({
+      id: c.id,
+      eyebrow: c.etiqueta,
+      title: c.titulo.replace(/\s*\|\s*/g, '\n'),
+      lead: c.subtitulo,
+      cat: c.cat,
+      ids: c.ids,
+      btnText: c.btnText || 'Ver la colección →',
+      color: c.color || '#0C1F19'
+    }));
+  } else {
+    activeCols = [{
+      id: 'navidad',
+      eyebrow: m['navidad_etiqueta'] || '🎄 Colección Navidad',
+      title: (m['navidad_titulo'] || 'Regalos para esta Navidad').replace(/\s*\|\s*/g, '\n'),
+      lead: m['navidad_subtitulo'] || 'Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.',
+      cat: 'navidad',
+      ids: legacyXmas,
+      btnText: 'Ver la colección →',
+      color: '#0C1F19'
+    }];
+  }
+  const primaryCol = activeCols[0] || null;
+  const xmas = primaryCol && primaryCol.ids.length ? primaryCol.ids : (hasColSheet ? [] : legacyXmas);
+  const safeColsJson = JSON.stringify(activeCols).replace(/</g, '\\u003c');
+
   return [
     `const SITE = { name: '${escJs(nombre)}', email: '${escJs(email)}',`,
     `  announce: [${ann.join(', ')}] };`,
     `const HERO = [${hero.map(x => `'${escJs(x)}'`).join(', ')}];`,
     `const XMAS_IDS = [${xmas.map(x => `'${escJs(x)}'`).join(', ')}];`,
+    `const COLLECTIONS = ${safeColsJson};`,
     `const HOME_CATS = [${cats.map(x => `'${escJs(x)}'`).join(', ')}];`,
     `const HOME_TEXTS = {`,
     `  heroTitle: '${escJs((m['hero_titulo'] || 'Impresión 3D | hecha para ti').replace(/\s*\|\s*/g, '\n'))}',`,
     `  heroLead: '${escJs(m['hero_subtitulo'] || 'Regalos y piezas únicas bajo demanda. Personaliza y reserva sin pagar ahora.')}',`,
-    `  xmasEyebrow: '${escJs(m['navidad_etiqueta'] || '🎄 Colección Navidad')}',`,
-    `  xmasTitle: '${escJs((m['navidad_titulo'] || 'Regalos para esta Navidad').replace(/\s*\|\s*/g, '\n'))}',`,
-    `  xmasLead: '${escJs(m['navidad_subtitulo'] || 'Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.')}'`,
+    `  xmasEyebrow: '${escJs(primaryCol ? primaryCol.eyebrow : (m['navidad_etiqueta'] || '🎄 Colección Navidad'))}',`,
+    `  xmasTitle: '${escJs(primaryCol ? primaryCol.title : (m['navidad_titulo'] || 'Regalos para esta Navidad').replace(/\s*\|\s*/g, '\n'))}',`,
+    `  xmasLead: '${escJs(primaryCol ? primaryCol.lead : (m['navidad_subtitulo'] || 'Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.'))}'`,
     `};`
   ].join('\n');
 }
@@ -3311,22 +3400,30 @@ function adminCall(token, action, payload) {
     case 'orderSaveNote': return apiOrderSaveNote_(p);
     case 'orderSendInvoice': return apiOrderSendInvoice_(p);
     case 'orderDeductStock': return descontarStockPedido_(parseInt(p.row, 10));
+    case 'deleteOrder': return apiDeleteOrder_(p);
     case 'saveProduct': return apiSaveProduct_(p);
     case 'duplicateProduct': return apiDuplicateProduct_(p);
     case 'toggleProduct': return apiToggleProduct_(p);
+    case 'deleteProduct': return apiDeleteProduct_(p);
     case 'saveCategory': return apiSaveCategory_(p);
     case 'deleteCategory': return apiDeleteCategory_(p);
     case 'savePack': return apiSavePack_(p);
     case 'deletePack': return apiDeletePack_(p);
     case 'adjustStock': return apiAdjustStock_(p);
     case 'saveStockItem': return apiSaveStockItem_(p);
+    case 'deleteStockItem': return apiDeleteStockItem_(p);
     case 'saveStockAudit': return apiSaveStockAudit_(p);
+    case 'deleteStockAudit': return apiDeleteStockAudit_(p);
     case 'logMerma': return apiLogMerma_(p);
+    case 'deleteMerma': return apiDeleteMerma_(p);
     case 'addExpense': return apiSaveExpense_(p);
     case 'saveExpense': return apiSaveExpense_(p);
     case 'deleteExpense': return apiDeleteExpense_(p);
     case 'saveConfig': return apiSaveConfig_(p);
     case 'saveInicio': return apiSaveInicio_(p);
+    case 'saveCollection': return apiSaveCollection_(p);
+    case 'toggleCollection': return apiToggleCollection_(p);
+    case 'deleteCollection': return apiDeleteCollection_(p);
     case 'saveGuide': return apiSaveGuide_(p);
     case 'deleteGuide': return apiDeleteGuide_(p);
     case 'saveCaso': return apiSaveCaso_(p);
@@ -3565,6 +3662,7 @@ function apiBootstrap_() {
       const r = mVals[i];
       if (!r[0] && !str(r[1])) continue;
       mermas.push({
+        row: i + 1,
         fecha: fmtDateEs(r[0], true), filamento: str(r[1]), gramos: Math.round(num(r[2])),
         coste: parseTotal(r[3]), motivo: str(r[4]), pedido: str(r[5])
       });
@@ -3705,10 +3803,12 @@ function apiBootstrap_() {
   }
   const inventarios = Object.values(invMap).reverse().slice(0, 15);
 
+  const colecciones = readCollectionsSheet_();
+
   return {
     empresa: emp, config: cfg, stats, analytics: getDashboardAnalytics_(), estados: ESTADOS, categoriasGasto: CATEGORIAS_GASTO,
     pedidos, clientes, categorias, productos, packs, stock, tallerQueue, mermas, inventarios,
-    gastos, gastosPorCat, finanzas, trimestres, reports, inicio, guias, casos, trabajos, plantillas, notificaciones
+    gastos, gastosPorCat, finanzas, trimestres, reports, inicio, colecciones, guias, casos, trabajos, plantillas, notificaciones
   };
 }
 
@@ -4117,6 +4217,106 @@ function apiLogMerma_(p) {
   return { msg: `Merma registrada: -${gramos} g de ${filId} (~${formatEur(coste)}).` };
 }
 
+function apiDeleteOrder_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = getSheet();
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Pedido inválido.');
+  sh.deleteRow(row);
+  return { msg: 'Pedido eliminado.' };
+}
+
+function apiDeleteProduct_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PRODUCTOS_SHEET);
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Producto inválido.');
+  const name = str(sh.getRange(row, 2).getValue()) || str(sh.getRange(row, 1).getValue());
+  sh.deleteRow(row);
+  try { recalcPacksSheet_(); } catch (_) {}
+  return { msg: `Producto "${name || 'seleccionado'}" eliminado.` };
+}
+
+function apiDeleteStockItem_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(STOCK_SHEET);
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Bobina inválida.');
+  sh.deleteRow(row);
+  return { msg: 'Bobina eliminada del stock.' };
+}
+
+function apiDeleteStockAudit_(p) {
+  const aid = str(p.id);
+  if (!aid) throw new Error('ID de inventario inválido.');
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVENTARIO_SHEET);
+  if (!sh || sh.getLastRow() < 2) throw new Error('No hay inventarios.');
+  const vals = sh.getDataRange().getValues();
+  let removed = 0;
+  for (let i = vals.length - 1; i >= 1; i--) {
+    if (str(vals[i][1]) === aid) {
+      sh.deleteRow(i + 1);
+      removed++;
+    }
+  }
+  if (!removed) throw new Error('No se encontró ese inventario.');
+  return { msg: `Informe ${aid} eliminado (${removed} filas).` };
+}
+
+function apiDeleteMerma_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MERMAS_SHEET);
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Merma inválida.');
+  sh.deleteRow(row);
+  return { msg: 'Registro de merma eliminado.' };
+}
+
+function ensureColeccionesSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(COLECCIONES_SHEET);
+  if (!sh) {
+    actualizarHojasSinBorrar_(true);
+    sh = ss.getSheetByName(COLECCIONES_SHEET);
+  }
+  return sh;
+}
+
+function apiSaveCollection_(p) {
+  const sh = ensureColeccionesSheet_();
+  const titulo = str(p.titulo);
+  if (!titulo) throw new Error('El título de la colección es obligatorio.');
+  const id = str(p.id) || slugify(titulo) || ('col-' + Date.now());
+  const etiqueta = str(p.etiqueta) || '✨ Colección';
+  const subtitulo = str(p.subtitulo);
+  const cat = str(p.cat);
+  const idsText = splitCommas(str(p.idsText)).join(', ');
+  const btnText = str(p.btnText) || 'Ver la colección →';
+  const color = /^#[0-9a-fA-F]{6}$/.test(str(p.color)) ? str(p.color) : '#0C1F19';
+  const activa = p.activa === true;
+  let row = parseInt(p.row, 10);
+  if (!row || row < 2 || row > sh.getLastRow()) {
+    row = sh.getLastRow() + 1;
+    sh.getRange(row, 9).insertCheckboxes();
+  }
+  sh.getRange(row, 1, 1, 9).setValues([[id, etiqueta, titulo, subtitulo, cat, idsText, btnText, color, activa]]);
+  return { msg: `Colección "${titulo}" guardada. Pulsa «Publicar contenido» o «Publicar TODO» para verla en la web.` };
+}
+
+function apiToggleCollection_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = ensureColeccionesSheet_();
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Colección inválida.');
+  const activa = p.activa === true;
+  sh.getRange(row, 9).setValue(activa);
+  const titulo = str(sh.getRange(row, 3).getValue()) || 'Colección';
+  return { msg: activa ? `"${titulo}" activada. Publica para mostrarla en la web.` : `"${titulo}" desactivada (guardada para la próxima temporada).` };
+}
+
+function apiDeleteCollection_(p) {
+  const row = parseInt(p.row, 10);
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(COLECCIONES_SHEET);
+  if (!sh || !row || row < 2 || row > sh.getLastRow()) throw new Error('Colección inválida.');
+  sh.deleteRow(row);
+  return { msg: 'Colección eliminada.' };
+}
+
 function apiSaveConfig_(p) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let cfg = ss.getSheetByName(CONFIG_SHEET);
@@ -4419,7 +4619,7 @@ function getAdminAppHtml_(brandName) {
 '<!-- PANTALLA DE ACCESO -->',
 '<div id="authWrap">',
 '  <div class="authCard">',
-'    <span class="authTag">Panel de gestión v24.0</span>',
+'    <span class="authTag">Panel de gestión v24.2</span>',
 '    <h1 id="authBrand">__BRAND__</h1>',
 '    <p class="muted" id="authSub">__AUTH_SUB__</p>',
 '    <form id="authForm" onsubmit="submitAuth(event)">',
@@ -4939,6 +5139,7 @@ function getAdminAppHtml_(brandName) {
 '      ${!o.stock_desc?`<label class="chk"><input type="checkbox" id="ordStock"> Descontar filamento real del stock ahora</label>`:""}',
 '    </div>`;',
 '  const foot=`',
+'    <button class="danger sm" onclick="if(confirm(\'¿Eliminar este pedido definitivamente de la hoja Pedidos?\')){closeModal();doAction(\'deleteOrder\',{row:${o.row}},\'Eliminando pedido…\')}">🗑️ Eliminar</button>',
 '    ${o.email?`<button class="sm" onclick="replyOrderWithEmail(${idx})">📧 Responder con plantilla</button>`:""}',
 '    ${!o.stock_desc?`<button class="sm" onclick="closeModal();doAction(\'orderDeductStock\',{row:${o.row}},\'Descontando stock…\')">🧵 Descontar stock</button>`:""}',
 '    ${o.email?`<button class="sm" onclick="closeModal();doAction(\'orderSendInvoice\',{row:${o.row}},\'Generando y enviando factura PDF…\')">📄 Factura PDF</button>`:""}',
@@ -5147,8 +5348,10 @@ function getAdminAppHtml_(brandName) {
 '      </div>',
 '      <div class="row" style="gap:6px">',
 '        <b style="color:var(--pri-hi);font-size:15px">${eur(p.sTotal)}</b>',
+'        <button class="sm" title="Kit Marketplace (Wallapop, Vinted, Milanuncios…)" onclick="openMarketplaceKit(${idx})">📣</button>',
 '        <button class="sm" title="Duplicar" onclick="doAction(\'duplicateProduct\',{row:${p.row}},\'Duplicando…\')">📋</button>',
 '        <button class="sm" onclick="openProd(${idx})">Editar</button>',
+'        <button class="danger sm" title="Eliminar producto" onclick="delProd(${p.row})">✕</button>',
 '        <input type="checkbox" title="Activo" ${p.activo?"checked":""} onchange="doAction(\'toggleProduct\',{row:${p.row},activo:this.checked},\'Cambiando visibilidad…\')">',
 '      </div>',
 '    </div></div>`;',
@@ -5210,8 +5413,13 @@ function getAdminAppHtml_(brandName) {
 '    <label class="chk"><input type="checkbox" id="pdes" ${p.destacado?"checked":""}> Destacado</label>',
 '    <label class="chk"><input type="checkbox" id="pper" ${p.personalizable?"checked":""}> Personalizable</label>',
 '  </div>`;',
-'  const foot=`${p.row>=2?`<button class="sm" onclick="closeModal();doAction(\'duplicateProduct\',{row:${p.row}},\'Duplicando…\')">📋 Duplicar</button>`:""}<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveProd(${p.row})">Guardar y recalcular</button>`;',
+'  const foot=`${p.row>=2?`<button class="danger sm" onclick="delProd(${p.row},true)">🗑️ Eliminar</button>`:""}${idx>=0?`<button class="sm" onclick="openMarketplaceKit(${idx})">📣 Kit Marketplace</button>`:""}${p.row>=2?`<button class="sm" onclick="closeModal();doAction(\'duplicateProduct\',{row:${p.row}},\'Duplicando…\')">📋 Duplicar</button>`:""}<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveProd(${p.row})">Guardar y recalcular</button>`;',
 '  openModal(idx>=0?"Editar producto":"Nuevo producto",body,foot);',
+'}',
+'function delProd(row,fromModal){',
+'  if(!confirm("¿Eliminar este producto definitivamente? (Si solo quieres ocultarlo, desmarca Activo)")) return;',
+'  if(fromModal) closeModal();',
+'  doAction("deleteProduct",{row},"Eliminando producto…");',
 '}',
 'function saveProd(row){',
 '  const payload={row,id:val("pid"),nombre:val("pn"),desc:val("pdesc"),cat:val("pc1"),cat2:val("pc2"),colores:val("pcol"),tallas:val("ptal"),',
@@ -5221,6 +5429,224 @@ function getAdminAppHtml_(brandName) {
 '    activo:chk("pact"),destacado:chk("pdes"),personalizable:chk("pper")};',
 '  closeModal();',
 '  doAction("saveProduct",payload,"Guardando producto…");',
+'}',
+'',
+'/* === 3B. KIT MULTI-MARKETPLACE (AUTORRELLENO Y COPIA EN 1 CLIC) === */',
+'let MK_STATE={idx:-1,plat:"wallapop",sizeIdx:0};',
+'const MK_PLATS={',
+'  wallapop:{name:"Wallapop",icon:"🟢",feePct:0,feeFix:0,maxTitle:50,note:"0% comisión vendedor · Ideal recogida local y envíos Wallapop",url:["https:","","es.wallapop.com","app","catalog","upload"].join("/")},',
+'  vinted:{name:"Vinted",icon:"🔵",feePct:0,feeFix:0,maxTitle:100,note:"0% comisión vendedor · La comisión la paga el comprador",url:["https:","","www.vinted.es","items","new"].join("/")},',
+'  milanuncios:{name:"Milanuncios",icon:"🟡",feePct:0,feeFix:0,maxTitle:80,note:"0% comisión · Buen tráfico local y búsquedas en Google",url:["https:","","www.milanuncios.com","publicar-anuncios-gratis",""].join("/")},',
+'  etsy:{name:"Etsy",icon:"🟠",feePct:12,feeFix:0.20,maxTitle:140,note:"~12% comisiones + 0,20 € por publicación (precio ajustado auto)",url:["https:","","www.etsy.com","your","shops","me","tools","listings","create"].join("/")},',
+'  ebay:{name:"eBay",icon:"🟣",feePct:11,feeFix:0.35,maxTitle:80,note:"~11% + 0,35 € comisión orientativa (ajusta si tienes plan)",url:["https:","","www.ebay.es","sl","sell"].join("/")}',
+'};',
+'function copyTextSafe(txt,label){',
+'  const ok=()=>toast("ok","✅ "+(label||"Copiado al portapapeles"),2200);',
+'  if(navigator&&navigator.clipboard&&navigator.clipboard.writeText){',
+'    navigator.clipboard.writeText(txt).then(ok).catch(()=>fallbackCopy(txt,ok));',
+'  } else { fallbackCopy(txt,ok); }',
+'}',
+'function fallbackCopy(txt,onOk){',
+'  try{',
+'    const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";',
+'    document.body.appendChild(ta);ta.select();document.execCommand("copy");document.body.removeChild(ta);',
+'    onOk();',
+'  }catch(_){toast("err","No se pudo copiar automático. Selecciona el texto y pulsa Ctrl+C.",4000);}',
+'}',
+'function downloadTextFile(filename,content,mime){',
+'  const blob=new Blob([content],{type:mime||"text/plain;charset=utf-8;"});',
+'  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);',
+'}',
+'function parseProdSizesClient(p){',
+'  const raw=String(p.tallas||"").trim();',
+'  const parts=raw?raw.split(";").map(x=>x.trim()).filter(Boolean):["Único"];',
+'  const prices=[Number(p.sTotal)||0,Number(p.mTotal)||0,Number(p.lTotal)||0];',
+'  return parts.map((s,i)=>{',
+'    const ci=s.indexOf(":");',
+'    const label=ci>=0?s.slice(0,ci).trim():s;',
+'    const dims=ci>=0?s.slice(ci+1).trim():"";',
+'    const pvp=prices[i]||prices[0]||0;',
+'    return {label,dims,pvp};',
+'  });',
+'}',
+'function getProdMaterialsClient(p){',
+'  const ids=[p.fil1,p.fil2,p.fil3,p.fil4].filter(Boolean);',
+'  const mats=[];',
+'  ids.forEach(id=>{',
+'    const s=(DB.stock||[]).find(x=>x.id===id);',
+'    const m=s&&s.material?s.material:(id.split("-")[0]||"");',
+'    if(m&&mats.indexOf(m)<0) mats.push(m);',
+'  });',
+'  return mats.length?mats.join(" / "):"PLA de alta calidad";',
+'}',
+'function openMarketplaceKit(idx){',
+'  const p=(DB.productos||[])[idx]; if(!p) return;',
+'  MK_STATE={idx,plat:"wallapop",sizeIdx:0};',
+'  const sizes=parseProdSizesClient(p);',
+'  const defZona=(DB.empresa&&DB.empresa.direccion&&DB.empresa.direccion!=="TU_DIRECCION_AQUI")?DB.empresa.direccion:"";',
+'  const webBase=DB.empresa&&DB.empresa.web?DB.empresa.web.replace(/^https?:/i,"").replace(/^\\/+|\\/+$/g,""):"";',
+'  const imgUrl=(IMG_CACHE&&IMG_CACHE[p.id+".jpg"])?IMG_CACHE[p.id+".jpg"].url:(webBase?["https:","",webBase,"img",encodeURIComponent(p.id+".jpg")].join("/"):"");',
+'  const platBtns=Object.keys(MK_PLATS).map(k=>{',
+'    const m=MK_PLATS[k];',
+'    return `<button type="button" id="mkBtn_${k}" class="sm ${k==="wallapop"?"act":""}" onclick="setMkPlatform(\'${k}\')">${m.icon} ${m.name}</button>`;',
+'  }).join("");',
+'  const body=`<div class="infoNote">📣 Se rellena solo con los datos reales de <b>${esc(p.nombre)}</b>. Elige plataforma, ajusta si quieres y copia en 1 clic (sin riesgo de baneo por bots).</div>',
+'  <div class="subTabs" style="margin-bottom:10px">${platBtns}</div>',
+'  <div class="grid3">',
+'    <div><label class="lbl">Talla / versión</label><select id="mkSize" onchange="MK_STATE.sizeIdx=parseInt(this.value,10)||0;refreshMkKit()">${sizes.map((s,i)=>`<option value="${i}">${esc(s.label)}${s.dims?" ("+esc(s.dims)+")":""} · ${eur(s.pvp)}</option>`).join("")}</select></div>',
+'    <div><label class="lbl">Comisión %</label><input id="mkFee" type="number" step="0.5" min="0" max="50" value="0" oninput="refreshMkKit(true)"></div>',
+'    <div><label class="lbl">Extra envío (€)</label><input id="mkShip" type="number" step="0.5" min="0" value="0" oninput="refreshMkKit(true)"></div>',
+'  </div>',
+'  <div class="grid2" style="margin-top:4px">',
+'    <div><label class="lbl">Precio recomendado (€)</label><div class="upRow"><input id="mkPrice" type="number" step="0.1"><button type="button" class="sm" onclick="copyMkField(\'mkPrice\',\'Precio copiado\')">📋</button></div><div id="mkPriceNote" class="muted" style="font-size:11px;margin-top:2px"></div></div>',
+'    <div><label class="lbl">Zona / recogida (opc.)</label><input id="mkZona" value="${esc(defZona)}" placeholder="Ej: Madrid centro / entrega en mano" oninput="refreshMkKit(true)"></div>',
+'  </div>',
+'  <div class="row" style="margin-top:10px"><label class="lbl" style="margin:0">Título optimizado <span id="mkTitleLen" class="muted"></span></label><button type="button" class="sm" onclick="copyMkField(\'mkTitle\',\'Título copiado\')">📋 Copiar título</button></div>',
+'  <input id="mkTitle" oninput="updateMkTitleLen()">',
+'  <div class="row" style="margin-top:10px"><label class="lbl" style="margin:0">Descripción lista para pegar</label><button type="button" class="sm" onclick="copyMkField(\'mkDesc\',\'Descripción copiada\')">📋 Copiar descripción</button></div>',
+'  <textarea id="mkDesc" rows="9"><\\/textarea>',
+'  <div class="row" style="margin-top:10px"><label class="lbl" style="margin:0">Etiquetas / Hashtags</label><button type="button" class="sm" onclick="copyMkField(\'mkTags\',\'Etiquetas copiadas\')">📋 Copiar etiquetas</button></div>',
+'  <input id="mkTags">',
+'  <div class="card" style="background:#F7FAF8;margin-top:12px;margin-bottom:0">',
+'    <div class="row">',
+'      <div style="display:flex;align-items:center;gap:10px;min-width:0">',
+'        ${imgUrl?`<img src="${esc(imgUrl)}" alt="" style="width:56px;height:56px;object-fit:contain;background:#fff;border:1px solid var(--bdr);border-radius:8px;flex:0 0 auto" onerror="this.style.display=\'none\'">`:""}',
+'        <div style="min-width:0"><b style="font-size:12.5px">📷 Foto del producto: <code>img/${esc(p.id)}.jpg</code></b><div class="muted" style="font-size:11px">Descárgala o ábrela para arrastrarla al anuncio.</div></div>',
+'      </div>',
+'      <div class="row" style="gap:6px">',
+'        ${imgUrl?`<a href="${esc(imgUrl)}" target="_blank" rel="noopener" style="font-size:12px;padding:6px 10px;border:1px solid var(--bdr);border-radius:7px;background:#fff;text-decoration:none;font-weight:700;color:var(--dark)">🖼️ Abrir foto ↗</a>`:""}',
+'        <a id="mkOpenPlat" href="${esc(MK_PLATS.wallapop.url)}" target="_blank" rel="noopener" style="font-size:12px;padding:6px 10px;border-radius:7px;background:var(--dark);color:#fff;text-decoration:none;font-weight:700">Ir a Wallapop ↗</a>',
+'      </div>',
+'    </div>',
+'  </div>`;',
+'  const foot=`<button class="sm" onclick="downloadMkTxt()">⬇️ Ficha .TXT</button><button class="sm" onclick="downloadMkJson()">⬇️ JSON autorrelleno</button><button class="pri" onclick="copyMkAll()">📋 Copiar TODO</button><button onclick="closeModal()">Cerrar</button>`;',
+'  openModal("📣 Kit Marketplace · "+p.nombre,body,foot,true);',
+'  refreshMkKit(false);',
+'}',
+'function setMkPlatform(k){',
+'  MK_STATE.plat=k;',
+'  Object.keys(MK_PLATS).forEach(x=>{',
+'    const b=document.getElementById("mkBtn_"+x);',
+'    if(b) b.classList.toggle("act",x===k);',
+'  });',
+'  refreshMkKit(false);',
+'}',
+'function updateMkTitleLen(){',
+'  const m=MK_PLATS[MK_STATE.plat]||MK_PLATS.wallapop;',
+'  const t=document.getElementById("mkTitle");',
+'  const el=document.getElementById("mkTitleLen");',
+'  if(t&&el){',
+'    const n=t.value.length;',
+'    el.innerHTML=`(${n}/${m.maxTitle} car.${n>m.maxTitle?" · ⚠️ largo":""})`;',
+'    el.style.color=n>m.maxTitle?"var(--err)":"var(--mut)";',
+'  }',
+'}',
+'function refreshMkKit(keepFee){',
+'  const p=(DB.productos||[])[MK_STATE.idx]; if(!p) return;',
+'  const m=MK_PLATS[MK_STATE.plat]||MK_PLATS.wallapop;',
+'  const sizes=parseProdSizesClient(p);',
+'  const sz=sizes[MK_STATE.sizeIdx]||sizes[0]||{label:"Único",dims:"",pvp:0};',
+'  const feeEl=document.getElementById("mkFee");',
+'  if(!keepFee&&feeEl) feeEl.value=m.feePct;',
+'  const feePct=Math.max(0,Math.min(50,parseFloat(feeEl?feeEl.value:m.feePct)||0));',
+'  const ship=Math.max(0,parseFloat(val("mkShip"))||0);',
+'  const baseWeb=Number(sz.pvp)||0;',
+'  const rawPrice=(baseWeb+ship+(feePct>0?m.feeFix:0))/(1-(feePct/100));',
+'  const recPrice=feePct>0||ship>0?Math.ceil(rawPrice*2)/2:baseWeb;',
+'  const netRec=recPrice*(1-feePct/100)-(feePct>0?m.feeFix:0)-ship;',
+'  const pEl=document.getElementById("mkPrice");',
+'  if(pEl) pEl.value=recPrice.toFixed(2);',
+'  const pn=document.getElementById("mkPriceNote");',
+'  if(pn) pn.textContent=m.note+" · PVP web: "+eur(baseWeb)+" · Recibes ~"+eur(Math.max(0,netRec));',
+'  const linkEl=document.getElementById("mkOpenPlat");',
+'  if(linkEl){linkEl.href=m.url;linkEl.textContent="Ir a "+m.name+" ↗";}',
+'',
+'  const catObj=(DB.categorias||[]).find(c=>c.id===p.cat);',
+'  const catName=catObj?catObj.name:(p.cat||"decoración");',
+'  const mat=getProdMaterialsClient(p);',
+'  const cols=String(p.colores||"Único").trim();',
+'  const hasMultiCols=cols.indexOf(",")>=0;',
+'  const multiSizes=sizes.length>1;',
+'  const zona=val("mkZona");',
+'  const brand=(DB.empresa&&DB.empresa.nombre)||"Estudio Terra";',
+'  const web=(DB.empresa&&DB.empresa.web)||"";',
+'',
+'  let title=p.nombre;',
+'  if(MK_STATE.plat==="wallapop"){',
+'    title=(p.nombre+(p.personalizable?" personalizable":"")+" 3D").slice(0,m.maxTitle);',
+'  } else if(MK_STATE.plat==="vinted"){',
+'    title=(p.nombre+" · Impresión 3D"+(p.personalizable?" personalizable":"")+" "+catName).slice(0,m.maxTitle);',
+'  } else if(MK_STATE.plat==="milanuncios"){',
+'    title=(p.nombre+" hecho en 3D"+(sz.dims?" ("+sz.dims+")":"")+(p.personalizable?" · Personalizable":"")).slice(0,m.maxTitle);',
+'  } else if(MK_STATE.plat==="etsy"){',
+'    title=(p.nombre+" | "+catName+" impreso en 3D | Regalo original"+(p.personalizable?" personalizado":"")+" hecho bajo demanda").slice(0,m.maxTitle);',
+'  } else {',
+'    title=(p.nombre+" Impresión 3D "+mat+(sz.dims?" "+sz.dims:"")+" Nuevo").slice(0,m.maxTitle);',
+'  }',
+'  document.getElementById("mkTitle").value=title;',
+'  updateMkTitleLen();',
+'',
+'  const descLines=[];',
+'  descLines.push(p.nombre+(sz.label&&sz.label!=="Único"?" — Talla "+sz.label:"")+(sz.dims?" ("+sz.dims+")":""));',
+'  if(p.desc) descLines.push("",p.desc);',
+'  descLines.push("","✨ Detalles:");',
+'  descLines.push("• Fabricado bajo demanda en impresión 3D ("+mat+").");',
+'  if(sz.dims) descLines.push("• Medidas: "+sz.dims+".");',
+'  if(multiSizes) descLines.push("• Otras tallas disponibles: "+sizes.map(s=>s.label+(s.dims?" ("+s.dims+")":"")+": "+eur(s.pvp)).join(" · ")+".");',
+'  descLines.push("• "+(hasMultiCols?"Colores a elegir: ":"Color: ")+cols+".");',
+'  if(p.personalizable) descLines.push("• Personalizable (escríbeme con tu idea, nombre o color).");',
+'  descLines.push("• Ideal para regalo original y decoración.");',
+'  if(MK_STATE.plat==="wallapop"||MK_STATE.plat==="milanuncios"){',
+'    descLines.push("","📦 Envíos rápidos o entrega en mano"+(zona?" ("+zona+")":"")+".");',
+'    descLines.push("💬 Pregúntame sin compromiso por colores, packs con descuento o diseños a medida.");',
+'  } else if(MK_STATE.plat==="vinted"){',
+'    descLines.push("","📦 Nuevo, hecho bajo demanda y bien protegido para el envío.");',
+'    descLines.push("🎁 Pregunta por packs o descuentos si te llevas varias piezas.");',
+'  } else {',
+'    descLines.push("","📦 Preparado y revisado a mano antes de enviar.");',
+'    descLines.push("🌿 Cada pieza puede presentar ligeras marcas propias de la fabricación 3D artesanal.");',
+'  }',
+'  if(MK_STATE.plat==="milanuncios"&&web) descLines.push("","🌐 Más catálogo en: "+brand+" ("+web+")");',
+'  else descLines.push("","— "+brand);',
+'  document.getElementById("mkDesc").value=descLines.join("\\n");',
+'',
+'  const baseWords=[p.nombre,catName,"impresion 3d","regalo original","hecho a mano","decoracion 3d","personalizado",mat.toLowerCase(),"artesanal","regalo unico","diseño 3d"];',
+'  if(p.cat2) baseWords.push(p.cat2);',
+'  if(p.badge) baseWords.push(p.badge);',
+'  const cleanWords=[];',
+'  baseWords.forEach(w=>{',
+'    const cw=String(w||"").trim().toLowerCase();',
+'    if(cw&&cleanWords.indexOf(cw)<0) cleanWords.push(cw);',
+'  });',
+'  const tagsStr=(MK_STATE.plat==="etsy"||MK_STATE.plat==="ebay")',
+'    ?cleanWords.slice(0,13).map(w=>w.slice(0,20)).join(", ")',
+'    :cleanWords.slice(0,10).map(w=>"#"+slugClient(w).replace(/-/g,"")).filter(w=>w.length>2).join(" ");',
+'  document.getElementById("mkTags").value=tagsStr;',
+'}',
+'function copyMkField(id,label){',
+'  const el=document.getElementById(id);',
+'  if(el) copyTextSafe(el.value,label);',
+'}',
+'function copyMkAll(){',
+'  const m=MK_PLATS[MK_STATE.plat]||MK_PLATS.wallapop;',
+'  const full=val("mkTitle")+"\\nPrecio: "+val("mkPrice")+" € ("+m.name+")\\n\\n"+document.getElementById("mkDesc").value+"\\n\\n"+val("mkTags");',
+'  copyTextSafe(full,"Ficha completa copiada ("+m.name+")");',
+'}',
+'function downloadMkTxt(){',
+'  const p=(DB.productos||[])[MK_STATE.idx]; if(!p) return;',
+'  const m=MK_PLATS[MK_STATE.plat]||MK_PLATS.wallapop;',
+'  const txt="PLATAFORMA: "+m.name+"\\nID: "+p.id+"\\nFOTO: img/"+p.id+".jpg\\nPRECIO: "+val("mkPrice")+" €\\n\\nTÍTULO:\\n"+val("mkTitle")+"\\n\\nDESCRIPCIÓN:\\n"+document.getElementById("mkDesc").value+"\\n\\nETIQUETAS:\\n"+val("mkTags")+"\\n";',
+'  downloadTextFile("anuncio-"+MK_STATE.plat+"-"+slugClient(p.id||p.nombre)+".txt",txt);',
+'}',
+'function downloadMkJson(){',
+'  const p=(DB.productos||[])[MK_STATE.idx]; if(!p) return;',
+'  const data={',
+'    plataforma:MK_STATE.plat, id:p.id, nombre:p.nombre, foto:"img/"+p.id+".jpg",',
+'    precio:parseFloat(val("mkPrice"))||0, titulo:val("mkTitle"),',
+'    descripcion:document.getElementById("mkDesc").value, etiquetas:val("mkTags"),',
+'    categoria:p.cat, colores:p.colores, tallas:p.tallas',
+'  };',
+'  downloadTextFile("kit-"+MK_STATE.plat+"-"+slugClient(p.id||p.nombre)+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8;");',
 '}',
 
 '/* === 4. PACKS (VERTICALES ILIMITADOS) === */',
@@ -5235,7 +5661,7 @@ function getAdminAppHtml_(brandName) {
 '    const margen=pk.precioFinal-pk.coste;',
 '    return `<div class="card">',
 '      <div class="row"><div><b>${esc(pk.nombre)}</b> <span class="pill ok">-${pk.descuento}%</span> ${pk.activo?"":"<span class=\'pill\'>Oculto</span>"}</div>',
-'        <div class="row"><b style="color:var(--pri-hi);font-size:16px">${eur(pk.precioFinal)}</b><button class="sm" onclick="openPack(${i})">Editar</button></div></div>',
+'        <div class="row" style="gap:6px"><b style="color:var(--pri-hi);font-size:16px">${eur(pk.precioFinal)}</b><button class="sm" onclick="openPack(${i})">Editar</button><button class="danger sm" title="Eliminar pack" onclick="delPackIdx(${i})">✕</button></div></div>',
 '      <div class="muted" style="margin:4px 0 8px">${esc(pk.descripcion)}</div>',
 '      <div style="font-size:12.5px;background:#F7FAF8;padding:8px 10px;border-radius:8px">${pk.items.map(it=>`• <b>${it.cantidad}×</b> ${esc(it.id)} <span class="muted">(${esc(it.talla)})</span>`).join("<br>")}</div>',
 '      <div class="muted" style="margin-top:8px">Coste piezas: ${eur(pk.coste)} · Sin dto: ${eur(pk.sinDto)} · <b style="color:${margen>=0?"var(--pri-hi)":"var(--err)"}">Margen bruto: ${eur(margen)}</b></div>',
@@ -5243,6 +5669,7 @@ function getAdminAppHtml_(brandName) {
 '  }).join(""):"<div class=\'card muted\'>Aún no hay packs creados.</div>"}`;',
 '}',
 'let EDIT_PACK_ORIG_ID="";',
+'function delPackIdx(i){const pk=DB.packs[i];if(!pk)return;if(!confirm("¿Eliminar el pack \\""+pk.nombre+"\\"?"))return;doAction("deletePack",{id:pk.id},"Eliminando pack…");}',
 'function setProdCat(ci){const c=DB.categorias[ci];PROD_CAT=c?c.id:"";render();}',
 'function openPack(idx){',
 '  const pk=idx>=0?DB.packs[idx]:{id:"",nombre:"",descuento:10,descripcion:"",activo:true,items:[{id:DB.productos[0]?DB.productos[0].id:"",cantidad:1,talla:"S"}]};',
@@ -5309,8 +5736,8 @@ function getAdminAppHtml_(brandName) {
 '      <div class="kpi"><small>Registros</small><b>${mermas.length}</b></div>',
 '    </div>',
 '    <div class="card"><div class="cardHd"><h3>⚠️ Impresiones fallidas / mermas</h3><button class="pri sm" onclick="openMerma(\'\')">+ Registrar merma</button></div>',
-'      <div class="tblWrap"><table><thead><tr><th>Fecha</th><th>Filamento</th><th class="r">Gramos</th><th class="r">Coste</th><th>Motivo</th><th>Pedido</th></tr></thead>',
-'      <tbody>${mermas.length?mermas.map(m=>`<tr><td>${esc(m.fecha)}</td><td><b>${esc(m.filamento)}</b></td><td class="r" style="color:var(--warn)">-${m.gramos} g</td><td class="r">${eur(m.coste)}</td><td>${esc(m.motivo)}</td><td>${esc(m.pedido||"—")}</td></tr>`).join(""):"<tr><td colspan=\'6\' class=\'muted\'>Sin mermas registradas. ¡Ojalá siga así!</td></tr>"}</tbody></table></div>',
+'      <div class="tblWrap"><table><thead><tr><th>Fecha</th><th>Filamento</th><th class="r">Gramos</th><th class="r">Coste</th><th>Motivo</th><th>Pedido</th><th></th></tr></thead>',
+'      <tbody>${mermas.length?mermas.map(m=>`<tr><td>${esc(m.fecha)}</td><td><b>${esc(m.filamento)}</b></td><td class="r" style="color:var(--warn)">-${m.gramos} g</td><td class="r">${eur(m.coste)}</td><td>${esc(m.motivo)}</td><td>${esc(m.pedido||"—")}</td><td class="r">${m.row>=2?`<button class="danger sm" title="Eliminar merma" onclick="if(confirm(\'¿Eliminar este registro de merma?\'))doAction(\'deleteMerma\',{row:${m.row}},\'Eliminando merma…\')">✕</button>`:""}</td></tr>`).join(""):"<tr><td colspan=\'7\' class=\'muted\'>Sin mermas registradas. ¡Ojalá siga así!</td></tr>"}</tbody></table></div>',
 '    </div>`;',
 '  } else {',
 '    const cfg=DB.config;',
@@ -5386,7 +5813,7 @@ function getAdminAppHtml_(brandName) {
 '        return `<div class="row" style="padding:10px 0;border-bottom:1px solid #EDF2EF">',
 '          <div><b>${esc(inv.id)}</b> <span class="muted">${esc(inv.fecha)}</span> <span class="pill ${cls}">${sign}${inv.diffG} g (${inv.impactoEur>=0?"+":""}${eur(inv.impactoEur)})</span>',
 '          <div class="muted">${inv.totalBobinas} bobinas · ${inv.conDesfase} con desfase${inv.nota?" · "+esc(inv.nota):""}</div></div>',
-'          <button class="sm" onclick="showSavedAudit(${idx})">Ver informe</button>',
+'          <div class="row" style="gap:5px"><button class="sm" onclick="showSavedAudit(${idx})">Ver informe</button><button class="danger sm" title="Eliminar informe" onclick="delAuditIdx(${idx})">✕</button></div>',
 '        </div>`;',
 '      }).join(""):"<p class=\'muted\'>Aún no has hecho ningún recuento físico. Pulsa «📋 Hacer inventario» para pesar tus bobinas y detectar desfases.</p>"}</div>`;',
 '  } else {',
@@ -5404,6 +5831,7 @@ function getAdminAppHtml_(brandName) {
 '            <button class="sm" onclick="doAction(\'adjustStock\',{row:${s.row},delta:1000},\'+1 kg…\')">+1kg</button>',
 '            <button class="sm" title="Registrar fallo" onclick="openMermaIdx(${i})">⚠️</button>',
 '            <button class="sm" onclick="openStock(${i})">✏️</button>',
+'            <button class="danger sm" title="Eliminar bobina" onclick="if(confirm(\'¿Eliminar esta bobina del stock?\'))doAction(\'deleteStockItem\',{row:${s.row}},\'Eliminando bobina…\')">✕</button>',
 '          </div>',
 '        </div>',
 '      </div>`;',
@@ -5490,6 +5918,12 @@ function getAdminAppHtml_(brandName) {
 '  const a=(DB.inventarios||[])[idx];',
 '  if(a) showAuditReport(a);',
 '}',
+'function delAuditIdx(idx){',
+'  const a=(DB.inventarios||[])[idx];',
+'  if(!a) return;',
+'  if(!confirm("¿Eliminar el informe de inventario "+a.id+"? (No cambia tu stock actual)")) return;',
+'  doAction("deleteStockAudit",{id:a.id},"Eliminando informe…");',
+'}',
 'function showAuditReport(audit){',
 '  LAST_AUDIT=audit;',
 '  const sign=audit.diffG>0?"+":"";',
@@ -5537,7 +5971,8 @@ function getAdminAppHtml_(brandName) {
 '  <label class="lbl">ID (vacío = auto)</label><input id="sid" value="${esc(s.id)}">',
 '  <div class="grid2"><div><label class="lbl">Gramos disponibles</label><input id="sg" type="number" value="${s.gramos}"></div><div><label class="lbl">Precio / kg (€)</label><input id="sp" type="number" step="0.01" value="${s.precioKg}"></div></div>',
 '  <label class="lbl">Proveedor o enlace de compra</label><input id="sprov" value="${esc(s.proveedor)}" placeholder="https:&#47;&#47;… o nombre de tienda">`;',
-'  openModal(idx>=0?"Editar bobina":"Nueva bobina",body,`<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveStock(${s.row})">Guardar</button>`);',
+'  const foot=`${s.row>=2?`<button class="danger sm" onclick="if(confirm(\'¿Eliminar esta bobina del stock?\')){closeModal();doAction(\'deleteStockItem\',{row:${s.row}},\'Eliminando bobina…\')}">🗑️ Eliminar</button>`:""}<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveStock(${s.row})">Guardar</button>`;',
+'  openModal(idx>=0?"Editar bobina":"Nueva bobina",body,foot);',
 '}',
 'function saveStock(row){',
 '  const payload={row,id:val("sid"),material:val("sm"),color:val("sc"),gramos:val("sg"),precioKg:val("sp"),proveedor:val("sprov")};',
@@ -5777,15 +6212,48 @@ function getAdminAppHtml_(brandName) {
 '  const blogs=(DB.guias||[]).filter(g=>g.tipo==="blog");',
 '  const casos=DB.casos||[];',
 '  const trabajos=DB.trabajos||[];',
+'  const cols=DB.colecciones||[];',
+'  const activeCols=cols.filter(c=>c.activa).length;',
 '  const totCont=guias.length+blogs.length+casos.length+trabajos.length;',
 '  let bodyHtml="";',
-'  if(WEB_TAB==="inicio"){',
+'  if(WEB_TAB==="colecciones"){',
+'    const presets=[',
+'      {et:"🎄 Colección Navidad",ti:"Regalos para esta Navidad",su:"Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.",cat:"navidad",col:"#0C1F19"},',
+'      {et:"🌹 San Valentín",ti:"Detalles únicos para San Valentín",su:"Regalos personalizados impresos en 3D con el nombre o fecha que elijas.",cat:"",col:"#7F1D1D"},',
+'      {et:"🎃 Edición Halloween",ti:"Decoración y figuras de Halloween",su:"Lámparas, portavelas y piezas temáticas para sorprender este octubre.",cat:"",col:"#3B0764"},',
+'      {et:"💐 Día de la Madre",ti:"Un detalle hecho solo para ella",su:"Jarrones, litofanías y regalos con foto o dedicatoria grabada.",cat:"",col:"#831843"},',
+'      {et:"🖤 Black Friday",ti:"Selección especial Black Friday",su:"Nuestras piezas más buscadas en packs y ediciones limitadas.",cat:"",col:"#0F172A"},',
+'      {et:"🌸 Primavera",ti:"Colección Primavera en casa",su:"Maceteros geométricos, jarrones y color para renovar cualquier rincón.",cat:"",col:"#14532D"}',
+'    ];',
+'    bodyHtml=`<div class="infoNote">✨ <b>Colecciones por temporada:</b> crea Navidad, San Valentín, Halloween, etc. y <b>actívalas o desactívalas sin borrarlas</b>. Las desactivadas se quedan guardadas hasta el año que viene. Si desactivas todas, el bloque se oculta en la web. Después pulsa <b>«Publicar contenido»</b>.</div>',
+'    <div class="card"><div class="cardHd"><h3>✨ Tus colecciones (${activeCols} activa${activeCols===1?"":"s"} de ${cols.length})</h3><button class="pri sm" onclick="openCollection(-1)">+ Nueva colección</button></div>',
+'      ${cols.length?cols.map((c,i)=>{',
+'        const nProds=(c.ids||[]).length;',
+'        const catObj=(DB.categorias||[]).find(x=>x.id===c.cat);',
+'        return `<div class="row" style="padding:11px 0;border-bottom:1px solid #EDF2EF;gap:10px">',
+'          <div style="width:16px;height:42px;border-radius:6px;background:${esc(c.color||"#0C1F19")};flex-shrink:0;border:1px solid rgba(0,0,0,.12)"></div>',
+'          <div style="min-width:0;flex:1;cursor:pointer" onclick="openCollection(${i})">',
+'            <div><b>${esc(c.titulo||"(sin título)")}</b> ${c.activa?"<span class=\'pill ok\'>Activa en web</span>":"<span class=\'pill\'>Pausada</span>"}</div>',
+'            <div class="muted" style="font-size:12px">${esc(c.etiqueta||"")} · ${nProds?nProds+" prod. elegidos":(catObj?"Auto: "+esc(catObj.name):(c.cat?"Auto: "+esc(c.cat):"Sin productos"))}</div>',
+'          </div>',
+'          <div class="row" style="gap:6px">',
+'            <label class="chk" style="font-size:12px;margin:0" title="Activar o pausar sin borrar"><input type="checkbox" ${c.activa?"checked":""} onchange="doAction(\'toggleCollection\',{row:${c.row},activa:this.checked},\'Actualizando colección…\')"> Activa</label>',
+'            <button class="sm" onclick="openCollection(${i})">Editar</button>',
+'            <button class="danger sm" title="Eliminar colección" onclick="if(confirm(\'¿Eliminar esta colección definitivamente? (Si quieres guardarla para otra temporada, solo desmarca Activa)\'))doAction(\'deleteCollection\',{row:${c.row}},\'Eliminando colección…\')">✕</button>',
+'          </div>',
+'        </div>`;',
+'      }).join(""):"<p class=\'muted\'>Aún no hay colecciones en la hoja <b>Colecciones</b>. Crea una abajo o pulsa «Actualizar / reparar hojas» en Configuración para importar Navidad automáticamente.</p>"}',
+'    </div>',
+'    <div class="card"><div class="cardHd"><h3>⚡ Plantillas rápidas de temporada</h3></div>',
+'      <div class="chips" style="margin:0">${presets.map((pr,pi)=>`<button onclick="openCollectionPreset(${pi})">${esc(pr.et)}</button>`).join("")}</div>',
+'    </div>`;',
+'  } else if(WEB_TAB==="inicio"){',
 '    const pOpts=(cur)=>`<option value="">(automático / vacío)</option>`+DB.productos.map(p=>`<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.nombre)} (${esc(p.id)})</option>`).join("");',
 '    const groups=[',
 '      {title:"🏷️ Marca y facturación",border:"#3B82F6",match:k=>k.startsWith("marca_")},',
 '      {title:"📢 Barra superior de anuncios",border:"#EAB308",match:k=>k.startsWith("anuncio_")},',
 '      {title:"🎯 Portada y «Más pedidos»",border:"#059669",match:k=>k.startsWith("hero_")||k.startsWith("mas_pedidos_")},',
-'      {title:"🎄 Colección Navidad y categorías",border:"#EF4444",match:k=>k.startsWith("navidad_")||k.startsWith("inicio_")}',
+'      {title:"🗂️ Categorías y textos de respaldo",border:"#EF4444",match:k=>k.startsWith("navidad_")||k.startsWith("inicio_")}',
 '    ];',
 '    const used=new Set();',
 '    const renderField=(it)=>{',
@@ -5851,23 +6319,73 @@ function getAdminAppHtml_(brandName) {
 '      <button class="pri sm" onclick="openContentPicker()">+ Nuevo contenido</button>',
 '    </div>`;',
 '    if(show("guia")) bodyHtml+=`<div class="card" style="border-left:4px solid #059669"><div class="cardHd"><h3>📖 Guías prácticas</h3><button class="sm" onclick="openGuide(-1,\'guia\')">+ Guía</button></div>',
-'      ${guias.map(g=>{const i=DB.guias.indexOf(g);const pts=splitGuidePtsClient(g.points).filter(Boolean);return `<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(g.title)}</b> <span class="pill ok">${esc(g.tag)}</span> ${g.activo?"":"<span class=\'pill\'>Oculta</span>"}<div class="muted">${pts.length} puntos clave</div></div><button class="sm" onclick="openGuide(${i},\'guia\')">Editar</button></div>`;}).join("")||"<p class=\'muted\'>Sin guías.</p>"}</div>`;',
+'      ${guias.map(g=>{const i=DB.guias.indexOf(g);const pts=splitGuidePtsClient(g.points).filter(Boolean);return `<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(g.title)}</b> <span class="pill ok">${esc(g.tag)}</span> ${g.activo?"":"<span class=\'pill\'>Oculta</span>"}<div class="muted">${pts.length} puntos clave</div></div><div class="row" style="gap:5px"><button class="sm" onclick="openGuide(${i},\'guia\')">Editar</button><button class="danger sm" title="Eliminar guía" onclick="if(confirm(\'¿Eliminar esta guía?\'))doAction(\'deleteGuide\',{row:${g.row}},\'Borrando…\')">✕</button></div></div>`;}).join("")||"<p class=\'muted\'>Sin guías.</p>"}</div>`;',
 '    if(show("blog")) bodyHtml+=`<div class="card" style="border-left:4px solid #2563EB"><div class="cardHd"><h3>✍️ Artículos de Blog</h3><button class="sm" onclick="openGuide(-1,\'blog\')">+ Artículo</button></div>',
-'      ${blogs.map(g=>{const i=DB.guias.indexOf(g);const ns=(g.sections||[]).length;return `<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(g.title)}</b> <span class="pill info">${esc(g.tag||"Blog")}</span> ${g.fecha?`<span class="muted">${esc(g.fecha)}</span>`:""} ${g.activo?"":"<span class=\'pill\'>Oculto</span>"}<div class="muted">${ns} secciones${g.cover?" · 📷 "+esc(g.cover):""}</div></div><button class="sm" onclick="openGuide(${i},\'blog\')">Editar</button></div>`;}).join("")||"<p class=\'muted\'>Aún no hay artículos de blog. Crea el primero con «+ Artículo».</p>"}</div>`;',
+'      ${blogs.map(g=>{const i=DB.guias.indexOf(g);const ns=(g.sections||[]).length;return `<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(g.title)}</b> <span class="pill info">${esc(g.tag||"Blog")}</span> ${g.fecha?`<span class="muted">${esc(g.fecha)}</span>`:""} ${g.activo?"":"<span class=\'pill\'>Oculto</span>"}<div class="muted">${ns} secciones${g.cover?" · 📷 "+esc(g.cover):""}</div></div><div class="row" style="gap:5px"><button class="sm" onclick="openGuide(${i},\'blog\')">Editar</button><button class="danger sm" title="Eliminar artículo" onclick="if(confirm(\'¿Eliminar este artículo de blog?\'))doAction(\'deleteGuide\',{row:${g.row}},\'Borrando…\')">✕</button></div></div>`;}).join("")||"<p class=\'muted\'>Aún no hay artículos de blog. Crea el primero con «+ Artículo».</p>"}</div>`;',
 '    if(show("caso")) bodyHtml+=`<div class="card" style="border-left:4px solid #7C3AED"><div class="cardHd"><h3>🏆 Casos de éxito / Proyectos a medida</h3><button class="sm" onclick="openCaso(-1)">+ Caso</button></div>',
-'      ${casos.map((c,i)=>`<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(c.titulo)}</b> ${c.fecha?`<span class="pill">${esc(c.fecha)}</span>`:""} ${c.activo?"":"<span class=\'pill\'>Oculto</span>"}<div class="muted">${[c.material,c.medidas,c.plazo].filter(Boolean).map(esc).join(" · ")||"Ficha pendiente de completar"}</div></div><button class="sm" onclick="openCaso(${i})">Editar</button></div>`).join("")||"<p class=\'muted\'>Sin casos de éxito.</p>"}</div>`;',
+'      ${casos.map((c,i)=>`<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(c.titulo)}</b> ${c.fecha?`<span class="pill">${esc(c.fecha)}</span>`:""} ${c.activo?"":"<span class=\'pill\'>Oculto</span>"}<div class="muted">${[c.material,c.medidas,c.plazo].filter(Boolean).map(esc).join(" · ")||"Ficha pendiente de completar"}</div></div><div class="row" style="gap:5px"><button class="sm" onclick="openCaso(${i})">Editar</button><button class="danger sm" title="Eliminar caso" onclick="if(confirm(\'¿Eliminar este caso de éxito?\'))doAction(\'deleteCaso\',{row:${c.row}},\'Borrando…\')">✕</button></div></div>`).join("")||"<p class=\'muted\'>Sin casos de éxito.</p>"}</div>`;',
 '    if(show("gal")) bodyHtml+=`<div class="card" style="border-left:4px solid #D97706"><div class="cardHd"><h3>🖼️ Galería rápida (página A medida)</h3><button class="sm" onclick="openTrabajo(-1)">+ Foto</button></div>',
-'      ${trabajos.map((t,i)=>`<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(t.titulo||"(sin título)")}</b> ${t.activo?"":"<span class=\'pill\'>Oculta</span>"}<div class="muted">📷 ${esc(t.img)}${t.texto?" · "+esc(t.texto):""}</div></div><button class="sm" onclick="openTrabajo(${i})">Editar</button></div>`).join("")||"<p class=\'muted\'>Sin fotos en galería.</p>"}</div>`;',
+'      ${trabajos.map((t,i)=>`<div class="row" style="padding:9px 0;border-bottom:1px solid #EDF2EF"><div><b>${esc(t.titulo||"(sin título)")}</b> ${t.activo?"":"<span class=\'pill\'>Oculta</span>"}<div class="muted">📷 ${esc(t.img)}${t.texto?" · "+esc(t.texto):""}</div></div><div class="row" style="gap:5px"><button class="sm" onclick="openTrabajo(${i})">Editar</button><button class="danger sm" title="Eliminar foto" onclick="if(confirm(\'¿Eliminar esta foto de la galería?\'))doAction(\'deleteTrabajo\',{row:${t.row}},\'Borrando…\')">✕</button></div></div>`).join("")||"<p class=\'muted\'>Sin fotos en galería.</p>"}</div>`;',
 '  }',
 '  return `<div class="topBar"><h1>Web y contenido</h1><div class="topActs">',
-'    <button class="sm" onclick="doAction(\'syncContenido\',{},\'Publicando inicio, guías y contenido.js…\')">📤 Publicar contenido</button>',
+'    <button class="sm" onclick="doAction(\'syncContenido\',{},\'Publicando inicio, colecciones, guías y contenido.js…\')">📤 Publicar contenido</button>',
 '    <button class="pri sm" onclick="doAction(\'syncTodo\',{},\'Publicando TODO…\')">🚀 Publicar TODO</button>',
 '  </div></div>',
 '  <div class="subTabs">',
-'    <button class="${WEB_TAB==="content"?"act":""}" onclick="WEB_TAB=\'content\';render()">📚 Centro de Contenido (${totCont})</button>',
-'    <button class="${WEB_TAB==="inicio"?"act":""}" onclick="WEB_TAB=\'inicio\';render()">🏠 Portada, marca y anuncios</button>',
-'    <button class="${WEB_TAB==="imagenes"?"act":""}" onclick="WEB_TAB=\'imagenes\';render()">🖼️ Imágenes de la web</button>',
+'    <button class="${WEB_TAB==="content"?"act":""}" onclick="WEB_TAB=\'content\';render()">📚 Contenido (${totCont})</button>',
+'    <button class="${WEB_TAB==="colecciones"?"act":""}" onclick="WEB_TAB=\'colecciones\';render()">✨ Colecciones (${cols.length})</button>',
+'    <button class="${WEB_TAB==="inicio"?"act":""}" onclick="WEB_TAB=\'inicio\';render()">🏠 Portada y marca</button>',
+'    <button class="${WEB_TAB==="imagenes"?"act":""}" onclick="WEB_TAB=\'imagenes\';render()">🖼️ Imágenes</button>',
 '  </div>${bodyHtml}`;',
+'}',
+'const COL_THEMES=[',
+'  {hex:"#0C1F19",name:"Verde bosque (Navidad / Terra)"},',
+'  {hex:"#7F1D1D",name:"Burdeos (San Valentín)"},',
+'  {hex:"#831843",name:"Rosa editorial (Día de la Madre)"},',
+'  {hex:"#3B0764",name:"Morado oscuro (Halloween)"},',
+'  {hex:"#0F172A",name:"Azul noche (Black Friday / Invierno)"},',
+'  {hex:"#78350F",name:"Ámbar dorado (Otoño / Fiesta)"},',
+'  {hex:"#14532D",name:"Verde hoja (Primavera / Jardín)"}',
+'];',
+'function openCollectionPreset(pi){',
+'  const list=[',
+'    {etiqueta:"🎄 Colección Navidad",titulo:"Regalos para esta Navidad",subtitulo:"Edición limitada hecha bajo demanda. Encarga antes del 15 de diciembre.",cat:"navidad",color:"#0C1F19"},',
+'    {etiqueta:"🌹 San Valentín",titulo:"Detalles únicos para San Valentín",subtitulo:"Regalos personalizados impresos en 3D con el nombre o fecha que elijas.",cat:"",color:"#7F1D1D"},',
+'    {etiqueta:"🎃 Edición Halloween",titulo:"Decoración y figuras de Halloween",subtitulo:"Lámparas, portavelas y piezas temáticas para sorprender este octubre.",cat:"",color:"#3B0764"},',
+'    {etiqueta:"💐 Día de la Madre",titulo:"Un detalle hecho solo para ella",subtitulo:"Jarrones, litofanías y regalos con foto o dedicatoria grabada.",cat:"",color:"#831843"},',
+'    {etiqueta:"🖤 Black Friday",titulo:"Selección especial Black Friday",subtitulo:"Nuestras piezas más buscadas en packs y ediciones limitadas.",cat:"",color:"#0F172A"},',
+'    {etiqueta:"🌸 Primavera",titulo:"Colección Primavera en casa",subtitulo:"Maceteros geométricos, jarrones y color para renovar cualquier rincón.",cat:"",color:"#14532D"}',
+'  ];',
+'  openCollection(-1,list[pi]||null);',
+'}',
+'function openCollection(idx,preset){',
+'  const base=idx>=0?(DB.colecciones||[])[idx]:Object.assign({row:0,id:"",etiqueta:"✨ Colección",titulo:"",subtitulo:"",cat:"",ids:[],idsText:"",btnText:"Ver la colección →",color:"#0C1F19",activa:true},preset||{});',
+'  const curIds=base.ids&&base.ids.length?base.ids:(base.idsText?base.idsText.split(",").map(x=>x.trim()).filter(Boolean):[]);',
+'  const catOpts=`<option value="">(todas / enlace al catálogo)</option>`+(DB.categorias||[]).map(c=>`<option value="${esc(c.id)}" ${c.id===base.cat?"selected":""}>${esc(c.name)} (${esc(c.id)})</option>`).join("");',
+'  const pSel=(slot,cur)=>`<select id="colP${slot}"><option value="">(automático de la categoría)</option>${(DB.productos||[]).map(p=>`<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.nombre)} (${esc(p.id)})</option>`).join("")}</select>`;',
+'  const colOpts=COL_THEMES.map(t=>`<option value="${t.hex}" ${t.hex.toLowerCase()===(base.color||"").toLowerCase()?"selected":""}>${esc(t.name)}</option>`).join("")+(COL_THEMES.some(t=>t.hex.toLowerCase()===(base.color||"").toLowerCase())?"":`<option value="${esc(base.color)}" selected>${esc(base.color)}</option>`);',
+'  const body=`<div class="grid2">',
+'    <div><label class="lbl">Etiqueta superior</label><input id="colEt" value="${esc(base.etiqueta)}" placeholder="Ej: 🌹 San Valentín"></div>',
+'    <div><label class="lbl">ID (vacío = auto)</label><input id="colId" value="${esc(base.id)}" placeholder="san-valentin"></div>',
+'  </div>',
+'  <label class="lbl">Título principal * (usa | para salto de línea)</label><input id="colTi" value="${esc(base.titulo)}" placeholder="Ej: Detalles únicos para San Valentín">',
+'  <label class="lbl">Subtítulo / descripción</label><textarea id="colSu" rows="2" placeholder="Frase breve que anime a reservar…">${esc(base.subtitulo)}<\\/textarea>',
+'  <div class="grid2">',
+'    <div><label class="lbl">Categoría vinculada (botón y auto)</label><select id="colCat">${catOpts}</select></div>',
+'    <div><label class="lbl">Color de fondo</label><select id="colClr">${colOpts}</select></div>',
+'  </div>',
+'  <label class="lbl">3 productos destacados en la tarjeta (opcional: si los dejas vacíos coge de la categoría)</label>',
+'  <div class="grid3">${pSel(1,curIds[0]||"")}${pSel(2,curIds[1]||"")}${pSel(3,curIds[2]||"")}</div>',
+'  <label class="lbl">Texto del botón</label><input id="colBtn" value="${esc(base.btnText||"Ver la colección →")}" placeholder="Ver la colección →">',
+'  <label class="chk" style="margin-top:12px"><input type="checkbox" id="colAct" ${base.activa?"checked":""}> Activa en la portada (desmárcala para guardarla sin borrar)</label>`;',
+'  const foot=`${base.row>=2?`<button class="danger sm" onclick="if(confirm(\'¿Eliminar esta colección definitivamente?\')){closeModal();doAction(\'deleteCollection\',{row:${base.row}},\'Eliminando colección…\')}">🗑️ Eliminar</button>`:""}<button onclick="closeModal()">Cancelar</button><button class="pri" onclick="saveCollection(${base.row||0})">Guardar colección</button>`;',
+'  openModal(idx>=0?"Editar colección":"Nueva colección de temporada",body,foot);',
+'}',
+'function saveCollection(row){',
+'  const picked=[val("colP1"),val("colP2"),val("colP3")].filter(Boolean);',
+'  const payload={row,id:val("colId"),etiqueta:val("colEt"),titulo:val("colTi"),subtitulo:val("colSu"),cat:val("colCat"),idsText:picked.join(", "),btnText:val("colBtn"),color:val("colClr"),activa:chk("colAct")};',
+'  closeModal();',
+'  doAction("saveCollection",payload,"Guardando colección…");',
 '}',
 'function openContentPicker(){',
 '  const body=`<p class="muted" style="margin-bottom:12px">Elige qué tipo de contenido quieres crear. Cada uno abre su propio formulario adaptado:</p>',
